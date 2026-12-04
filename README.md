@@ -14,6 +14,7 @@ auth/cart/order/payment/store APIs, PostgreSQL, Redis and Kafka.
 
 ```bash
 cd /var/www/shopping-mart
+chmod +x scripts/*.sh
 ./scripts/build-images.sh
 ./scripts/setup.sh --skip-build
 ```
