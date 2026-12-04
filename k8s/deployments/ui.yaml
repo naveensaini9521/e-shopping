@@ -1,0 +1,112 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ui
+  namespace: shopping-mart
+  labels:
+    app: ui
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ui
+  template:
+    metadata:
+      labels:
+        app: ui
+    spec:
+      containers:
+        - name: ui
+          image: shopping-mart/ui:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            # Internal service URLs
+            - name: AUTH_SERVICE_URL
+              value: "http://auth-service:5004"
+            - name: CART_SERVICE_URL
+              value: "http://cart-service:5001"
+            - name: ORDER_SERVICE_URL
+              value: "http://order-service:5002"
+            - name: PAYMENT_SERVICE_URL
+              value: "http://payment-service:5003"
+            - name: STORE_SERVICE_URL
+              value: "http://store-service:5005"
+            - name: PRODUCT_SERVICE_URL
+              value: "http://product-service:5006"
+
+            # NextAuth
+            - name: NEXTAUTH_URL
+              value: "http://shopping-mart.local"
+            - name: NEXTAUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: shopping-mart-secret
+                  key: NEXTAUTH_SECRET
+            
+            - name: AUTH_TRUST_HOST  
+              value: "true"
+
+            # Keycloak
+            - name: KEYCLOAK_ISSUER
+              value: "http://shopping-mart.local/realms/shopping-mart"
+            - name: KEYCLOAK_CLIENT_ID
+              value: "shopping-ui"
+            - name: KEYCLOAK_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: shopping-mart-secret
+                  key: KEYCLOAK_CLIENT_SECRET 
+
+            # Keycloak Admin API
+            - name: KEYCLOAK_ADMIN_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: shopping-mart-secret
+                  key: KEYCLOAK_ADMIN_CLIENT_ID
+            - name: KEYCLOAK_ADMIN_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: shopping-mart-secret
+                  key: KEYCLOAK_ADMIN_CLIENT_SECRET
+                  
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 15
+
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 40
+            periodSeconds: 30
+
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ui
+  namespace: shopping-mart
+  labels:
+    app: ui
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+  selector:
+    app: ui
