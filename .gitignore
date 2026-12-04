@@ -1,0 +1,33 @@
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Next.js / Node
+node_modules/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+
+# Logs
+*.log
+
+# Local data
+data/
+volumes/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
