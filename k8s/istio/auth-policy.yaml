@@ -1,0 +1,37 @@
+
+# ==========================================
+# Keycloak Public Access
+# ==========================================
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-keycloak-public
+  namespace: shopping-mart
+spec:
+  selector:
+    matchLabels:
+      app: keycloak
+  action: ALLOW
+  rules:
+    - to:
+        - operation:
+            paths:
+              - "/realms/*"
+              - "/resources/*"
+              - "/admin/*"
+---
+# ==========================================
+# UI Public Access
+# ==========================================
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-ui-public
+  namespace: shopping-mart
+spec:
+  selector:
+    matchLabels:
+      app: ui
+  action: ALLOW
+  rules:
+    - {}

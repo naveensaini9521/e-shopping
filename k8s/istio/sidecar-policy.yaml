@@ -1,0 +1,14 @@
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata:
+  name: default-sidecar
+  namespace: shopping-mart
+spec:
+  # Apply to ALL pods in the namespace
+  workloadSelector:
+    labels:
+      app: auth-service # You can change this to match specific services, or leave empty for namespace-wide
+  egress:
+    - hosts:
+        - "./*" # Allows traffic to all services in the shopping-mart namespace (e.g., postgres, redis, kafka)
+        - "istio-system/*" # Allows traffic to Istio control plane

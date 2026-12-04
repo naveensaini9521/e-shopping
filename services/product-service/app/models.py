@@ -1,8 +1,21 @@
-from sqlalchemy import Column, Integer, String, Numeric, ForeignKey
+from sqlalchemy import Column, Integer, String, Numeric, ForeignKey, Boolean
 from sqlalchemy.orm import relationship
 
 from shared.database import Base
 
+
+class Store(Base):
+    __tablename__ = "stores"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(150), nullable=False, unique=True)
+    description = Column(String, nullable=True)
+    is_active = Column(Boolean, default=True)
+    
+    # Keycloak user ID of the owner
+    owner_id = Column(String(255), nullable=False, unique=True, index=True)
+    
+    products = relationship("Product", back_populates="store")
 
 class Category(Base):
     __tablename__ = "categories"
@@ -30,9 +43,13 @@ class Product(Base):
     description = Column(String, nullable=True)
     price = Column(Numeric(12, 2), nullable=False)
     stock = Column(Integer, default=0, nullable=False)
+    
     category_id = Column(Integer, ForeignKey("categories.id"), nullable=True)
-
-    # Keycloak user ID of the retailer. NULL means platform-owned.
-    retailer_id = Column(String(255), nullable=True, index=True)
-
     category = relationship("Category")
+    
+    # Link to the Store
+    store_id = Column(Integer, ForeignKey("stores.id"), nullable=False, index=True)
+    store = relationship("Store", back_populates="products")
+    
+    # Keep retailer_id for quick lookup, but store_id is now the source of truth
+    retailer_id = Column(String(255), nullable=False, index=True)

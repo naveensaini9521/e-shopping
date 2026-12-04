@@ -1,0 +1,19 @@
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+metadata:
+  name: internal-gateway
+  namespace: istio-system
+spec:
+  profile: empty # Don't install the control plane again
+  components:
+    ingressGateways:
+      - name: istio-internal-gateway
+        namespace: istio-system
+        enabled: true
+        label:
+          # This label matches the selector in your Gateway YAML!
+          istio: internal-gateway
+          app: istio-internal-gateway
+        k8s:
+          service:
+            type: ClusterIP # Internal only, no host ports needed

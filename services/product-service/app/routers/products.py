@@ -76,13 +76,20 @@ async def validate_category(db: AsyncSession, category_id: Optional[int]):
 async def get_product_or_404(db: AsyncSession, product_id: int):
     result = await db.execute(
         select(models.Product)
-        .options(selectinload(models.Product.category))
+        .options(
+            selectinload(models.Product.category),
+            selectinload(models.Product.store)
+        )
         .where(models.Product.id == product_id)
     )
+
     product = result.scalar_one_or_none()
 
     if product is None:
-        raise HTTPException(status_code=404, detail="Product not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Product not found"
+        )
 
     return product
 
@@ -102,13 +109,13 @@ def check_product_permission(product, user):
         detail="You cannot manage this product"
     )
 
-
 @router.get("/", response_model=list[schemas.ProductResponse])
 async def get_products(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
     search: Optional[str] = Query(default=None, max_length=200),
     category_id: Optional[int] = Query(default=None, gt=0),
+    store_id: Optional[int] = Query(default=None, gt=0),
     retailer_id: Optional[str] = Query(default=None),
     min_price: Optional[Decimal] = Query(default=None, ge=0),
     max_price: Optional[Decimal] = Query(default=None, ge=0),
@@ -128,6 +135,7 @@ async def get_products(
     cache_key = (
         f"{CACHE_PREFIX}:list:{skip}:{limit}:"
         f"{search or ''}:{category_id or ''}:"
+        f"{store_id or ''}:{retailer_id or ''}:"
         f"{min_price or ''}:{max_price or ''}"
     )
 
@@ -145,6 +153,9 @@ async def get_products(
 
     if category_id is not None:
         query = query.where(models.Product.category_id == category_id)
+    
+    if store_id is not None:
+        query = query.where(models.Product.store_id == store_id)
 
     if retailer_id is not None: 
         query = query.where(models.Product.retailer_id == retailer_id)
@@ -180,7 +191,10 @@ async def get_my_products(
 ):
     query = (
         select(models.Product)
-        .options(selectinload(models.Product.category))
+        .options(
+            selectinload(models.Product.category),
+            selectinload(models.Product.store)
+        )
         .order_by(models.Product.id.desc())
     )
 
@@ -225,27 +239,33 @@ async def create_product(
 ):
     await validate_category(db, product.category_id)
 
-    # Retailer ownership comes only from the verified Keycloak token.
-    retailer_id = None if "admin" in user["roles"] else user["sub"]
+    store_id = None
+    if "retailer" in user["roles"]:
+        result = await db.execute(select(models.Store).where(models.Store.owner_id == user["sub"]))
+        store = result.scalar_one_or_none()
+        if not store:
+            raise HTTPException(
+                status_code=400, 
+                detail="You must create a store before adding products."
+            )
+        store_id = store.id
 
     db_product = models.Product(
         **product.model_dump(),
-        retailer_id=retailer_id
+        retailer_id=user["sub"],
+        store_id=store_id
     )
-
     db.add(db_product)
 
     try:
         await db.commit()
-    except Exception:
+    except Exception as e:
         await db.rollback()
-        raise
+        raise HTTPException(status_code=500, detail=str(e))
 
     db_product = await get_product_or_404(db, db_product.id)
-
     await invalidate_product_cache(redis_client)
     await product_event(db_product, "product_create")
-
     return db_product
 
 

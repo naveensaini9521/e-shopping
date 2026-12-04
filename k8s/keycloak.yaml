@@ -1,0 +1,28 @@
+
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: Keycloak
+metadata:
+  name: keycloak
+  namespace: shopping-mart
+spec:
+  instances: 1
+
+  hostname:
+    hostname: "http://shopping-mart.local"
+    strict: true
+
+  proxy:
+    headers: xforwarded
+
+  http:
+    httpEnabled: true
+
+  db:
+    vendor: postgres
+    url: jdbc:postgresql://postgres:5432/keycloak
+    usernameSecret:
+      name: shopping-mart-secret
+      key: POSTGRES_USER
+    passwordSecret:
+      name: shopping-mart-secret
+      key: POSTGRES_PASSWORD

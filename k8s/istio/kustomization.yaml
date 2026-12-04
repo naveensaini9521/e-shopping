@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - mesh.yaml
+  - gateway.yaml
+  - sidecar-policy.yaml
+# auth-policy.yaml is intentionally not enabled: the UI authenticates through
+# auth-service, so requiring a Keycloak JWT on cart/orders/payments would break
+# normal requests. Enable it only after the UI is switched to Keycloak tokens.

@@ -23,6 +23,18 @@ class CategoryResponse(CategoryBase):
 
     model_config = ConfigDict(from_attributes=True)
 
+class StoreBase(BaseModel):
+    name: str = Field(min_length=2, max_length=150)
+    description: Optional[str] = None
+
+class StoreCreate(StoreBase):
+    pass
+
+class StoreResponse(StoreBase):
+    id: int
+    owner_id: str
+    is_active: bool
+    model_config = ConfigDict(from_attributes=True)
 
 class ProductBase(BaseModel):
     name: str = Field(min_length=1, max_length=200)

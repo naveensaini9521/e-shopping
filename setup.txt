@@ -1,0 +1,58 @@
+Step 1: Reinstall Istio
+You still have the istio-1.32.0 folder in your project. Let's reinstall it into the cluster:
+
+bash
+cd /var/www/shopping-mart
+./scripts/setup-istio.sh
+(This will take a minute. It installs the Istio control plane and applies your mesh configurations).
+
+Step 2: Reinstall the Keycloak Operator
+Run these three commands exactly as we did before to restore the Keycloak CRDs and Operator:
+
+bash
+# 1. Install the CRDs
+kubectl apply -f https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.0.0/kubernetes/keycloaks.k8s.keycloak.org-v1.yml
+kubectl apply -f https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.0.0/kubernetes/keycloakrealmimports.k8s.keycloak.org-v1.yml
+
+# 2. Install the Operator
+kubectl apply -n shopping-mart -f https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.0.0/kubernetes/kubernetes.yml
+Step 3: Apply the Keycloak Manifest
+Now that Kubernetes understands what a Keycloak resource is, run:
+
+bash
+kubectl apply -f k8s/keycloak.yaml
+Step 4: Verify the Pods
+Check if everything is starting up:
+
+bash
+kubectl -n shopping-mart get pods
+You will see the keycloak-operator, keycloak-0 (it might crash at first because the DB isn't created yet), and the ui pod.
+
+Step 5: Fix the Keycloak Database
+Because the database is fresh, Keycloak will crash. Create the database and restart it:
+
+bash
+# Create DB
+kubectl -n shopping-mart exec -it postgres-0 -- psql -U admin -d postgres -c "CREATE DATABASE keycloak OWNER admin;"
+
+# Restart Keycloak
+kubectl -n shopping-mart delete pod keycloak-0
+
+
+
+################ 
+## Requirements
+# 1. Install the Keycloak CRD
+kubectl apply -f https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.0.0/kubernetes/keycloaks.k8s.keycloak.org-v1.yml
+
+# 2. Install the Realm Import CRD
+kubectl apply -f https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.0.0/kubernetes/keycloakrealmimports.k8s.keycloak.org-v1.yml
+
+# 3. Install the Operator deployment into the shopping-mart namespace
+kubectl apply -n shopping-mart -f https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/26.0.0/kubernetes/kubernetes.yml
+
+docker pull --platform linux/amd64 docker.io/istio/pilot:1.32.0
+
+
+#### Fix Database
+kubectl -n shopping-mart exec -it postgres-0 -- psql -U admin -d postgres -c "CREATE DATABASE keycloak OWNER admin;"

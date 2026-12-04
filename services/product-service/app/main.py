@@ -8,7 +8,7 @@ from shared.redis.redis_client import close_redis
 from shared.kafka.kafka_client import close_kafka_producer
 
 from .database import init_db
-from .routers import products, categories
+from .routers import products, categories, stores
 
 logger = logging.getLogger(__name__)
 
@@ -43,3 +43,4 @@ async def health_check():
 
 app.include_router(products.router)
 app.include_router(categories.router)
+app.include_router(stores.router)

@@ -1,0 +1,7 @@
+{
+  "name": "Test Product - API Integration",
+  "description": "Created using the Product Service API test script",
+  "price": 999.99,
+  "stock": 25,
+  "category_id": null
+}

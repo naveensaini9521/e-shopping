@@ -1,0 +1,121 @@
+
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: shopping-mart-gateway
+  namespace: shopping-mart
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        - shopping-mart.local
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: shopping-mart-routes
+  namespace: shopping-mart
+spec:
+  hosts:
+    - shopping-mart.local
+  gateways:
+    - shopping-mart-gateway
+  http:
+    # Keycloak
+    - match:
+        - uri:
+            prefix: /realms
+        - uri:
+            prefix: /resources
+        - uri:
+            prefix: /admin
+      route:
+        - destination:
+            host: keycloak-service.shopping-mart.svc.cluster.local
+            port:
+              number: 8080
+
+    # NextAuth - handled by Next.js UI
+    - match:
+        - uri:
+            prefix: /api/auth
+      route:
+        - destination:
+            host: ui.shopping-mart.svc.cluster.local
+            port:
+              number: 80
+
+    # Cart API
+    - match:
+        - uri:
+            prefix: /api/cart
+      route:
+        - destination:
+            host: cart-service.shopping-mart.svc.cluster.local
+            port:
+              number: 5001
+
+    # Orders API
+    - match:
+        - uri:
+            prefix: /api/orders
+      route:
+        - destination:
+            host: order-service.shopping-mart.svc.cluster.local
+            port:
+              number: 5002
+
+    # Payments API
+    - match:
+        - uri:
+            prefix: /api/payments
+      route:
+        - destination:
+            host: payment-service.shopping-mart.svc.cluster.local
+            port:
+              number: 5003
+
+    # Store API
+    - match:
+        - uri:
+            prefix: /api/store
+      route:
+        - destination:
+            host: store-service.shopping-mart.svc.cluster.local
+            port:
+              number: 5005
+
+    # Products API
+    - match:
+        - uri:
+            prefix: /api/products
+      route:
+        - destination:
+            host: product-service.shopping-mart.svc.cluster.local
+            port:
+              number: 5006
+
+    # Categories API (same product service)
+    - match:
+        - uri:
+            prefix: /api/categories
+      route:
+        - destination:
+            host: product-service.shopping-mart.svc.cluster.local
+            port:
+              number: 5006
+
+    # Frontend - catch all
+    - match:
+        - uri:
+            prefix: /
+      route:
+        - destination:
+            host: ui.shopping-mart.svc.cluster.local
+            port:
+              number: 80

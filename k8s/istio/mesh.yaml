@@ -1,0 +1,149 @@
+# Istio traffic-management and security policy for the shopping-mart mesh.
+# Applied after the control plane is installed (see scripts/setup-istio.sh).
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: shopping-mart-mtls
+  namespace: shopping-mart
+spec:
+  # PERMISSIVE keeps the non-mesh PostgreSQL/Redis/Kafka pods reachable.
+  # Sidecar-to-sidecar traffic is still upgraded to mTLS automatically.
+  mtls:
+    mode: PERMISSIVE
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: auth-service
+  namespace: shopping-mart
+spec:
+  host: auth-service.shopping-mart.svc.cluster.local
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_REQUEST
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http2MaxRequests: 100
+        maxRequestsPerConnection: 10
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: cart-service
+  namespace: shopping-mart
+spec:
+  host: cart-service.shopping-mart.svc.cluster.local
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_REQUEST
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http2MaxRequests: 100
+        maxRequestsPerConnection: 10
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: order-service
+  namespace: shopping-mart
+spec:
+  host: order-service.shopping-mart.svc.cluster.local
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_REQUEST
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http2MaxRequests: 100
+        maxRequestsPerConnection: 10
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: payment-service
+  namespace: shopping-mart
+spec:
+  host: payment-service.shopping-mart.svc.cluster.local
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_REQUEST
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http2MaxRequests: 100
+        maxRequestsPerConnection: 10
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: store-service
+  namespace: shopping-mart
+spec:
+  host: store-service.shopping-mart.svc.cluster.local
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_REQUEST
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http2MaxRequests: 100
+        maxRequestsPerConnection: 10
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: store-service
+  namespace: shopping-mart
+spec:
+  hosts:
+    - store-service.shopping-mart.svc.cluster.local
+  http:
+    - name: default
+      route:
+        - destination:
+            host: store-service.shopping-mart.svc.cluster.local
+            port:
+              number: 5005
+      timeout: 10s
+      retries:
+        attempts: 2
+        perTryTimeout: 5s
+        retryOn: connect-failure,refused-stream
+---
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata:
+  name: shopping-mart-egress
+  namespace: shopping-mart
+spec:
+  egress:
+    - hosts:
+        - "./*"
+        - "istio-system/*"
