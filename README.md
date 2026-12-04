@@ -19,7 +19,6 @@ cd /var/www/shopping-mart
 ```
 
 `build-images.sh` builds the Python base image, five API images and the UI image
-from a staged copy of `/var/www/e-commerce` (no `node_modules`, `.next`, `venv`,
 `.git` or `.env` files). `setup.sh` creates
 the kind cluster if needed,
 preloads third-party images, installs ingress-nginx, applies everything in
@@ -68,25 +67,6 @@ Check mesh health with:
 
 ```bash
 istio-1.32.0/bin/istioctl proxy-status
-```
-
-## Access
-
-This machine already has microk8s/Traefik bound to host port 80 on loopback, so
-requests to `http://localhost/` reach the wrong controller. The kind ingress
-(Istio gateway, or nginx before Istio is installed) is healthy; expose it on a
-free local port with:
-
-```bash
-./scripts/port-forward.sh          # http://localhost:8080
-```
-
-Keep the script running while you use the app. Useful checks:
-
-```bash
-curl http://localhost:8080/
-curl http://localhost:8080/api/auth/health
-curl http://localhost:8080/api/store/products
 ```
 
 ### Local domain (no port)
