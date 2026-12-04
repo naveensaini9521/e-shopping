@@ -26,14 +26,22 @@ spec:
   gateways:
     - shopping-mart-gateway
   http:
-    # Keycloak
+    # Keycloak: OIDC endpoints, theme resources, admin console and admin REST API.
+    # The app also serves its own /admin pages, so only Keycloak's specific
+    # /admin subpaths are routed here; the rest of /admin falls through to the UI.
     - match:
         - uri:
             prefix: /realms
         - uri:
             prefix: /resources
         - uri:
-            prefix: /admin
+            prefix: /admin/realms
+        - uri:
+            prefix: /admin/serverinfo
+        - uri:
+            prefix: /admin/master
+        - uri:
+            prefix: /admin/shopping-mart
       route:
         - destination:
             host: keycloak-service.shopping-mart.svc.cluster.local
