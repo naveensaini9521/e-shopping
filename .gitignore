@@ -32,3 +32,6 @@ volumes/
 # OS
 .DS_Store
 istio-*/
+
+# Txt files
+*.txt
