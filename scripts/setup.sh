@@ -45,7 +45,7 @@ log() {
 }
 
 # 1. Check prerequisites
-log "[1/10] Checking prerequisites"
+log "[1/11] Checking prerequisites"
 
 for cmd in docker kind kubectl; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "ERROR: $cmd is not installed." >&2; exit 1; }
@@ -61,7 +61,7 @@ done
 [[ -f "$KRAKEND_DIR/kustomization.yaml" ]] || { echo "ERROR: KrakenD manifests not found in $KRAKEND_DIR" >&2; exit 1; }
 
 # 2. Create or reuse Kind cluster
-log "[2/10] Checking Kind cluster"
+log "[2/11] Checking Kind cluster"
 
 if kind get clusters | grep -Fxq "$CLUSTER_NAME"; then
   echo "Cluster '$CLUSTER_NAME' already exists. Reusing it."
@@ -74,12 +74,12 @@ kubectl config use-context "kind-$CLUSTER_NAME"
 kubectl cluster-info
 
 # 3. Wait for Kubernetes nodes
-log "[3/10] Waiting for Kubernetes nodes"
+log "[3/11] Waiting for Kubernetes nodes"
 kubectl wait --for=condition=Ready nodes --all --timeout=180s
 kubectl get nodes -o wide
 
 # 4. Build and load application images
-log "[4/10] Building and loading application images"
+log "[4/11] Building and loading application images"
 if [ "$SKIP_BUILD" -eq 1 ]; then
   echo "Skipping application image build."
 else
@@ -91,32 +91,46 @@ log "Loading KrakenD image"
 CLUSTER_NAME="$CLUSTER_NAME" KRAKEND_IMAGE="$KRAKEND_IMAGE" "$KRAKEND_LOADER"
 
 # 5. Install Istio
-log "[5/10] Installing Istio"
+log "[5/11] Installing Istio"
 CLUSTER_NAME="$CLUSTER_NAME" "$ISTIO_SCRIPT"
 
 # 6. Deploy KrakenD API Gateway
-log "[6/10] Deploying KrakenD API Gateway"
+log "[6/11] Deploying KrakenD API Gateway"
 kubectl apply -k "$KRAKEND_DIR"
 kubectl rollout status deployment/krakend -n "$NAMESPACE" --timeout=180s
 
 # 7. Deploy and Configure MinIO
-log "[7/10] Deploying and Configuring MinIO"
+log "[7/11] Deploying and Configuring MinIO"
 kubectl apply -f "$REPO_ROOT/k8s/minio.yaml"
 kubectl -n "$NAMESPACE" rollout status deployment/minio --timeout=180s
 "$REPO_ROOT/scripts/setup-minio.sh"
 
 # 8. Map local domain
-log "[8/10] Mapping local domain"
+log "[8/11] Mapping local domain"
 "$REPO_ROOT/scripts/setup-local-domain.sh" || echo "WARNING: Failed to map local domain. You may need to add it to /etc/hosts manually."
 
 # 9. Verify application workloads
-log "[9/10] Checking application workloads"
+log "[9/11] Checking application workloads"
 kubectl get pods -n "$NAMESPACE" -o wide
 kubectl get services -n "$NAMESPACE"
 kubectl get deployments -n "$NAMESPACE"
 
+# 10. Configure Keycloak
+log "[10/11] Setting up Keycloak Realm, Clients, and Roles"
+
+echo "Waiting for Keycloak pod to become Ready..."
+
+kubectl wait \
+  --for=condition=Ready \
+  pod \
+  -l app=keycloak \
+  -n "$NAMESPACE" \
+  --timeout=300s
+
+"$KEYCLOAK_SCRIPT"
+
 # 10. Verify Istio
-log "[10/10] Checking Istio"
+log "[11/11] Checking Istio"
 kubectl get pods -n istio-system
 kubectl get svc -n istio-system
 
@@ -128,5 +142,7 @@ echo
 echo "Cluster: $CLUSTER_NAME"
 echo "Context: kind-$CLUSTER_NAME"
 echo "Application: http://shopping-mart.local"
+echo "Keycloak Admin: http://shopping-mart.local/admin/master/console/"
 echo "KrakenD: krakend-service.$NAMESPACE.svc.cluster.local:8080"
+echo "MinIO Console: http://localhost:9001 (requires port-forward)"
 echo

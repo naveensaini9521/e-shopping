@@ -1,36 +1,87 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 🛒 Shopping Mart - Microservices E-Commerce
 
-## Getting Started
+A production-grade, cloud-native e-commerce platform built with **Next.js, FastAPI, Istio, Keycloak, Kafka, Redis, and MinIO**.
 
-First, run the development server:
+## 📋 Prerequisites
+
+- Docker
+- Kind
+- kubectl
+- istioctl
+- `shopping-mart.local` resolving to your cluster (for local setups, usually `127.0.0.1 shopping-mart.local` in `/etc/hosts`)
+
+## 🚀 Starting the Application
+
+To start the entire environment from scratch, run:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+./scripts/setup.sh
+./scripts/setup-local-domain.sh
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+This script will automatically:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Create the Kind Kubernetes cluster.
+2. Build and load all Docker images (services and UI).
+3. Install Istio and configure the Gateway.
+4. Deploy all Kubernetes manifests (Deployments, Services, StatefulSets).
+5. Create the MinIO bucket (`products`) and make it public.
+6. Set up Keycloak (realm, clients, roles, mappers).
+7. Start the UI at `http://shopping-mart.local`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 🔑 Keycloak Setup
 
-## Learn More
+`setup.sh` automatically creates the following resources in the `shopping-mart` realm.
 
-To learn more about Next.js, take a look at the following resources:
+### Clients
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Client | Purpose | Flow |
+|---|---|---|
+| `shopping-ui` | Frontend login | Standard Flow |
+| `shopping-admin` | User registration API | Service Account |
+| `order-service-client` | Stock updates | Service Account |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### Roles
 
-## Deploy on Vercel
+- `admin`
+- `retailer`
+- `user`
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Manual Setup
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Follow these steps only if you need to configure Keycloak by hand, for example if automatic setup fails after recreating the cluster.
+
+1. Open `http://shopping-mart.local/admin/master/console/`.
+2. Create a realm named `shopping-mart`.
+3. Create the roles `admin`, `retailer`, and `user`.
+4. Create the three clients listed above, with **Client authentication** turned ON for each.
+5. Enable **Service accounts roles** for `shopping-admin` and `order-service-client`.
+6. Assign service account roles:
+   - `shopping-admin`: `manage-users`, `view-users`, `view-realm` (from the `realm-management` client)
+   - `order-service-client`: `user`
+7. Add a **User Realm Role** mapper to `shopping-ui` with the claim name `realm_access.roles`.
+8. Copy the client secrets into `k8s/secret.yaml`.
+
+> **Note:** Do not commit real client secrets to version control.
+
+## 🛠️ Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js 14 (App Router) |
+| Backend | Python 3.12, FastAPI, SQLAlchemy (async) |
+| Service Mesh | Istio |
+| Identity | Keycloak |
+| Storage | MinIO (S3-compatible) |
+| Caching | Redis |
+| Events | Kafka |
+| Database | PostgreSQL |
+
+## 📖 Access URLs
+
+| Service | URL |
+|---|---|
+| UI | `http://shopping-mart.local` |
+| Keycloak Admin Console | `http://shopping-mart.local/admin/master/console/` |
+| MinIO Console | `http://localhost:9001` (requires port-forwarding) |
+| Products API | `http://shopping-mart.local/api/products` |
