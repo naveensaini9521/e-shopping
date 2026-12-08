@@ -1,9 +1,0 @@
-# Order Service
-kubectl -n shopping-mart logs -l app=order-service -c order-service --tail=30
-
-# Check Kafka events
-kubectl -n shopping-mart exec -it kafka-0 -- /opt/kafka/bin/kafka-console-consumer.sh \
-  --bootstrap-server localhost:9094 --topic order_created --from-beginning --max-messages 5
-
-
-kubectl -n shopping-mart exec -it postgres-0 -- psql -U admin -d payment_db -c "SELECT * FROM payments;"
