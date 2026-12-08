@@ -1,6 +1,6 @@
-
 #!/usr/bin/env bash
 # Build Shopping Mart application images and load them into Kind.
+# Supports ARM64 (Apple Silicon) and AMD64 (Intel/AMD).
 # KrakenD is handled separately by scripts/load-krakend.sh.
 
 set -euo pipefail
@@ -11,13 +11,42 @@ UI_ROOT="${UI_ROOT:-$APP_ROOT/ui}"
 CLUSTER_NAME="${CLUSTER_NAME:-shopping-mart}"
 TAG="${TAG:-dev}"
 
+# Detect Docker host architecture.
+DOCKER_ARCH="$(docker info --format '{{.Architecture}}')"
+
+case "$DOCKER_ARCH" in
+    x86_64|amd64)
+        TARGET_ARCH="amd64"
+        ;;
+    aarch64|arm64)
+        TARGET_ARCH="arm64"
+        ;;
+    *)
+        echo "Unsupported Docker architecture: $DOCKER_ARCH" >&2
+        exit 1
+        ;;
+esac
+
+TARGET_PLATFORM="${TARGET_PLATFORM:-linux/$TARGET_ARCH}"
+
+echo "Detected Docker architecture: $DOCKER_ARCH"
+echo "Building images for: $TARGET_PLATFORM"
+
 mkdir -p /tmp/opencode
 
 STAGE="$(mktemp -d /tmp/opencode/shopping-mart-build.XXXXXX)"
 trap 'rm -rf "$STAGE"' EXIT
 
-# Services whose source lives in this repository.
-SERVICES=(product-service cart-service auth-service order-service payment-service media-service notification-service search-service)
+SERVICES=(
+    product-service
+    cart-service
+    auth-service
+    order-service
+    payment-service
+    media-service
+    notification-service
+    search-service
+)
 
 mkdir -p "$STAGE/reqs" "$STAGE/services" "$STAGE/ui"
 
@@ -63,6 +92,7 @@ echo
 echo "Building Python base image..."
 
 docker build \
+    --platform "$TARGET_PLATFORM" \
     -f "$REPO_ROOT/docker/python-base.Dockerfile" \
     -t "shopping-mart/python-base:$TAG" \
     "$STAGE"
@@ -72,7 +102,11 @@ echo
 echo "Building backend services..."
 
 for service in "${SERVICES[@]}"; do
+    echo
+    echo "Building $service..."
+
     docker build \
+        --platform "$TARGET_PLATFORM" \
         -f "$REPO_ROOT/docker/services/$service.Dockerfile" \
         -t "shopping-mart/$service:$TAG" \
         "$STAGE"
@@ -82,7 +116,9 @@ done
 echo
 echo "Building UI..."
 
-docker build --no-cache \
+docker build \
+    --platform "$TARGET_PLATFORM" \
+    --no-cache \
     -f "$STAGE/ui/Dockerfile" \
     -t "shopping-mart/ui:$TAG" \
     --build-arg NEXT_PUBLIC_AUTH_SERVICE= \
@@ -95,12 +131,6 @@ docker build --no-cache \
     --build-arg NEXT_PUBLIC_SEARCH_SERVICE= \
     --build-arg NEXT_PUBLIC_NOTIFICATION_SERVICE= \
     "$STAGE/ui"
-
-# Clean build cache.
-echo
-echo "Cleaning Docker build cache..."
-
-docker builder prune -f >/dev/null || true
 
 # Prepare application images for Kind.
 # KrakenD is intentionally excluded.
@@ -117,6 +147,11 @@ if [ "${SKIP_LOAD:-0}" -eq 0 ]; then
     echo
     echo "Loading application images into Kind cluster: $CLUSTER_NAME"
 
+    if ! kind get clusters | grep -Fxq "$CLUSTER_NAME"; then
+        echo "Kind cluster '$CLUSTER_NAME' does not exist." >&2
+        exit 1
+    fi
+
     for image in "${IMAGES[@]}"; do
         echo
         echo "Loading $image..."
@@ -132,6 +167,9 @@ else
     echo
     echo "Built application images locally (SKIP_LOAD=1)."
 fi
+
+echo
+echo "Image architecture: $TARGET_PLATFORM"
 
 echo
 echo "Application images:"
