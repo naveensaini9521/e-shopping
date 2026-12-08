@@ -18,7 +18,7 @@ BUILD_SCRIPT="$REPO_ROOT/scripts/build-images.sh"
 ISTIO_SCRIPT="$REPO_ROOT/scripts/setup-istio.sh"
 KRAKEND_LOADER="$REPO_ROOT/scripts/load-krakend.sh"
 LOCAL_DOMAIN_SCRIPT="$REPO_ROOT/scripts/setup-local-domain.sh"
-
+KEYCLOAK_SCRIPT="$REPO_ROOT/scripts/setup-keycloak.sh"
 KRAKEND_DIR="$REPO_ROOT/k8s/krakend"
 NAMESPACE="${NAMESPACE:-shopping-mart}"
 
@@ -54,8 +54,18 @@ done
 docker info >/dev/null 2>&1 || { echo "ERROR: Docker is not running." >&2; exit 1; }
 [[ -f "$KIND_CONFIG" ]] || { echo "ERROR: Kind config not found: $KIND_CONFIG" >&2; exit 1; }
 
-for script in "$BUILD_SCRIPT" "$ISTIO_SCRIPT" "$KRAKEND_LOADER" "$LOCAL_DOMAIN_SCRIPT"; do
-  [[ -x "$script" ]] || { echo "ERROR: $script is missing or not executable." >&2; exit 1; }
+MINIO_SCRIPT="$REPO_ROOT/scripts/setup-minio.sh"
+
+for script in \
+    "$BUILD_SCRIPT" \
+    "$ISTIO_SCRIPT" \
+    "$KRAKEND_LOADER" \
+    "$LOCAL_DOMAIN_SCRIPT" \
+    "$MINIO_SCRIPT" \
+    "$KEYCLOAK_SCRIPT"; do
+
+    [[ -x "$script" ]] ||
+        { echo "ERROR: Script missing or not executable: $script" >&2; exit 1; }
 done
 
 [[ -f "$KRAKEND_DIR/kustomization.yaml" ]] || { echo "ERROR: KrakenD manifests not found in $KRAKEND_DIR" >&2; exit 1; }
@@ -92,7 +102,9 @@ CLUSTER_NAME="$CLUSTER_NAME" KRAKEND_IMAGE="$KRAKEND_IMAGE" "$KRAKEND_LOADER"
 
 # 5. Install Istio
 log "[5/11] Installing Istio"
-CLUSTER_NAME="$CLUSTER_NAME" "$ISTIO_SCRIPT"
+CLUSTER_NAME="$CLUSTER_NAME" \
+NAMESPACE="$NAMESPACE" \
+"$ISTIO_SCRIPT"
 
 # 6. Deploy KrakenD API Gateway
 log "[6/11] Deploying KrakenD API Gateway"
@@ -101,7 +113,7 @@ kubectl rollout status deployment/krakend -n "$NAMESPACE" --timeout=180s
 
 # 7. Deploy and Configure MinIO
 log "[7/11] Deploying and Configuring MinIO"
-kubectl apply -f "$REPO_ROOT/k8s/minio.yaml"
+kubectl apply -f "$REPO_ROOT/k8s/statefulsets/minio.yaml"
 kubectl -n "$NAMESPACE" rollout status deployment/minio --timeout=180s
 "$REPO_ROOT/scripts/setup-minio.sh"
 
@@ -128,6 +140,18 @@ kubectl wait \
   --timeout=300s
 
 "$KEYCLOAK_SCRIPT"
+
+
+echo
+echo "Restarting UI and Order Service to pick up new Keycloak secrets..."
+
+kubectl -n "$NAMESPACE" rollout restart deployment/ui
+kubectl -n "$NAMESPACE" rollout restart deployment/order-service
+
+# kubectl -n "$NAMESPACE" rollout status deployment/ui --timeout=240s
+# kubectl -n "$NAMESPACE" rollout status deployment/order-service --timeout=240s
+
+echo "Services restarted."
 
 # 10. Verify Istio
 log "[11/11] Checking Istio"

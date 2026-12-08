@@ -36,7 +36,6 @@ K8S_MANIFEST="$REPO_ROOT/k8s"
 KEYCLOAK_OPERATOR_VERSION="${KEYCLOAK_OPERATOR_VERSION:-26.0.0}"
 KEYCLOAK_RESOURCES_URL="${KEYCLOAK_RESOURCES_URL:-https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/$KEYCLOAK_OPERATOR_VERSION/kubernetes}"
 
-DOCKER_CONFIG="${DOCKER_CONFIG:-/tmp/opencode/docker-empty}"
 
 # ==============================================================================
 # Temporary directories
@@ -83,7 +82,20 @@ kind get clusters | grep -Fxq "$CLUSTER_NAME" ||
 kubectl config use-context "kind-$CLUSTER_NAME" >/dev/null
 
 [[ -x "$ISTIOCTL" ]] ||
-    die "istioctl not found at $ISTIOCTL"
+    die "istioctl not found or not executable at $ISTIOCTL"
+
+ISTIOCTL_CLIENT_VERSION="$(
+    "$ISTIOCTL" version --remote=false 2>/dev/null |
+        awk '/^client version:/ {print $3; exit}'
+)"
+
+[[ -n "$ISTIOCTL_CLIENT_VERSION" ]] ||
+    die "Unable to determine istioctl client version."
+
+[[ "$ISTIOCTL_CLIENT_VERSION" == "$ISTIO_VERSION" ]] ||
+    die "Istio version mismatch. Expected $ISTIO_VERSION, found $ISTIOCTL_CLIENT_VERSION."
+
+echo "istioctl version: $ISTIOCTL_CLIENT_VERSION"
 
 [[ -f "$K8S_MANIFEST/kustomization.yaml" ]] ||
     die "Root Kubernetes kustomization.yaml not found."
@@ -102,13 +114,43 @@ NODES="$(kind get nodes --name "$CLUSTER_NAME")"
 [[ -n "$NODES" ]] ||
     die "No Kind nodes found."
 
+# Detect the architecture used by the Kind Kubernetes nodes.
+NODE_ARCHES="$(
+    kubectl get nodes \
+        -o jsonpath='{range .items[*]}{.status.nodeInfo.architecture}{"\n"}{end}' |
+        sort -u
+)"
+
+[[ -n "$NODE_ARCHES" ]] ||
+    die "Could not detect Kind node architecture."
+
+# All nodes must use the same architecture for this image-loading workflow.
+if [[ "$(printf '%s\n' "$NODE_ARCHES" | wc -l | tr -d ' ')" -ne 1 ]]; then
+    die "Mixed Kind node architectures detected: $NODE_ARCHES"
+fi
+
+case "$NODE_ARCHES" in
+    arm64|aarch64)
+        TARGET_ARCH="arm64"
+        ;;
+    amd64|x86_64)
+        TARGET_ARCH="amd64"
+        ;;
+    *)
+        die "Unsupported Kind node architecture: $NODE_ARCHES"
+        ;;
+esac
+
+TARGET_PLATFORM="linux/$TARGET_ARCH"
+
+echo "Kind node architecture: $TARGET_ARCH"
+echo "Istio image platform: $TARGET_PLATFORM"
+
 echo "Cluster: $CLUSTER_NAME"
 echo "Istio version: $ISTIO_VERSION"
 echo "Namespace: $NAMESPACE"
 
-# ==============================================================================
 # 2. Preload Istio images into every Kind node
-# ==============================================================================
 
 log "[2/9] Preloading Istio images into Kind nodes"
 
@@ -118,22 +160,41 @@ IMAGES=(
     "docker.io/library/busybox:1.28"
 )
 
-mkdir -p "$DOCKER_CONFIG"
 
 for image in "${IMAGES[@]}"; do
     echo
     echo "Preparing image: $image"
+    echo "Target platform: $TARGET_PLATFORM"
 
-    if ! docker image inspect "$image" >/dev/null 2>&1; then
-        echo "Pulling $image..."
+    LOCAL_PLATFORM="$(
+        docker image inspect \
+            --format '{{.Os}}/{{.Architecture}}' \
+            "$image" 2>/dev/null || true
+    )"
 
-        DOCKER_CONFIG="$DOCKER_CONFIG" \
-            docker pull --platform=linux/amd64 "$image"
+    if [[ "$LOCAL_PLATFORM" != "$TARGET_PLATFORM" ]]; then
+        echo "Image missing or wrong architecture."
+        echo "Pulling $image for $TARGET_PLATFORM..."
+
+        docker pull --platform="$TARGET_PLATFORM" "$image"
+    else
+        echo "Correct image already exists: $LOCAL_PLATFORM"
+    fi
+
+    # Verify architecture after pulling.
+    ACTUAL_PLATFORM="$(
+        docker image inspect \
+            --format '{{.Os}}/{{.Architecture}}' \
+            "$image"
+    )"
+
+    if [[ "$ACTUAL_PLATFORM" != "$TARGET_PLATFORM" ]]; then
+        die "Architecture mismatch for $image. Expected $TARGET_PLATFORM, got $ACTUAL_PLATFORM"
     fi
 
     IMAGE_FILE="$IMAGE_STAGE/$(echo "$image" | tr '/:' '__').tar"
 
-    echo "Exporting image..."
+    echo "Exporting $image..."
     docker save "$image" -o "$IMAGE_FILE"
 
     while IFS= read -r node; do
@@ -148,36 +209,53 @@ for image in "${IMAGES[@]}"; do
     done <<< "$NODES"
 
     rm -f "$IMAGE_FILE"
+
+    echo "Successfully imported $image ($TARGET_PLATFORM)."
 done
 
 echo
 echo "Istio images imported into all Kind nodes."
 
+
 # ==============================================================================
 # 3. Install/reconcile Istio control plane
+# ==============================================================================
 
+log "[3/9] Checking and reconciling Istio control plane"
 
-log "[3/9] Checking Istio control plane"
+ISTIOD_EXISTS=false
 
-if kubectl -n istio-system get deployment istiod >/dev/null 2>&1 &&
-   kubectl -n istio-system rollout status deployment/istiod \
-       --timeout=10s >/dev/null 2>&1; then
-
-    echo "Istiod is already healthy. Skipping installation."
-
-else
-    echo "Istiod is missing or unhealthy. Installing/reconciling Istio..."
-
-    "$ISTIOCTL" install \
-        --set profile=default \
-        --set values.global.imagePullPolicy=IfNotPresent \
-        -y
-
-    kubectl -n istio-system rollout status deployment/istiod \
-        --timeout=240s
+if kubectl -n istio-system get deployment istiod >/dev/null 2>&1; then
+    ISTIOD_EXISTS=true
 fi
 
-echo "Istiod is ready."
+if [[ "$ISTIOD_EXISTS" == true ]]; then
+    echo "Existing Istio installation detected."
+
+    if kubectl -n istio-system rollout status deployment/istiod \
+        --timeout=10s >/dev/null 2>&1; then
+
+        echo "Istiod is already healthy."
+        echo "Checking whether Istio configuration needs reconciliation..."
+
+    else
+        echo "Istiod is unhealthy. Reconciliation required."
+    fi
+else
+    echo "Istio is not installed. Installation required."
+fi
+
+# istioctl install is idempotent and reconciles the desired configuration.
+# It does not create a duplicate Istio installation.
+"$ISTIOCTL" install \
+    --set profile=default \
+    --set values.global.imagePullPolicy=IfNotPresent \
+    -y
+
+kubectl -n istio-system rollout status deployment/istiod \
+    --timeout=240s
+
+echo "Istio control plane is ready."
 
 
 # ==============================================================================

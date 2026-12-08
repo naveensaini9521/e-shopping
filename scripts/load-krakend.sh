@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 # Import KrakenD directly into every node in a kind cluster.
 # Avoids the containerd content digest error from kind load docker-image.
@@ -8,7 +7,7 @@ set -euo pipefail
 CLUSTER_NAME="${CLUSTER_NAME:-shopping-mart}"
 KRAKEND_IMAGE="${KRAKEND_IMAGE:-krakend:3.0.6}"
 
-ARCHIVE="$(mktemp /tmp/krakend-image.XXXXXX.tar)"
+ARCHIVE="$(mktemp /tmp/krakend-image.XXXXXX)"
 trap 'rm -f "$ARCHIVE"' EXIT
 
 log() {
@@ -54,7 +53,11 @@ docker save "$KRAKEND_IMAGE" -o "$ARCHIVE"
 
 log "Importing KrakenD into kind nodes"
 
-mapfile -t NODES < <(kind get nodes --name "$CLUSTER_NAME")
+# Bash 3.2 compatible (no mapfile).
+NODES=()
+while IFS= read -r node; do
+    [ -n "$node" ] && NODES+=("$node")
+done < <(kind get nodes --name "$CLUSTER_NAME")
 
 if [ "${#NODES[@]}" -eq 0 ]; then
     echo "ERROR: No nodes found in cluster '$CLUSTER_NAME'." >&2
