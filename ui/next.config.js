@@ -1,9 +1,8 @@
 /** @type {import('next').NextConfig} */
+const path = require('path');
 const nextConfig = {
   typescript: {
-    // !! WARN !!
-    // Dangerously allow production builds to successfully complete even if
-    // your project has type errors.
+
     ignoreBuildErrors: true,
   },
   eslint: {
@@ -20,9 +19,11 @@ const nextConfig = {
     ],
   },
   reactStrictMode: true,
-  // The copied UI has pre-existing TypeScript errors; keep production builds
-  // green until they are fixed individually.
-  typescript: { ignoreBuildErrors: true },
+  turbopack: {
+    resolveAlias: {
+      '@': path.resolve(__dirname, './'),
+    },
+  },
 }
 
 module.exports = nextConfig
