@@ -5,14 +5,15 @@
 # Responsibilities:
 #   1. Verify Kind cluster and prerequisites.
 #   2. Preload Istio images into every Kind node.
-#   3. Install Istio control plane.
+#   3. Install/reconcile Istio control plane.
 #   4. Configure Istio ingress gateway on host ports 80/443.
-#   5. Enable sidecar injection in shopping-mart namespace.
-#   6. Apply Kubernetes and Istio manifests.
-#   7. Restart existing application deployments.
-#   8. Verify the installation.
+#   5. Install Keycloak operator.
+#   6. Enable automatic sidecar injection.
+#   7. Apply Kubernetes and Istio manifests.
+#   8. Restart existing application Deployments.
+#   9. Verify Envoy sidecars and Istio proxy status.
 #
-# PostgreSQL, Redis and Kafka are not manually restarted here.
+# PostgreSQL, Redis and Kafka StatefulSets are not restarted.
 
 set -euo pipefail
 
@@ -32,7 +33,9 @@ ISTIOCTL="$ISTIO_HOME/bin/istioctl"
 ISTIO_MANIFEST="$REPO_ROOT/k8s/istio"
 K8S_MANIFEST="$REPO_ROOT/k8s"
 
-# Docker config directory used for image pulls.
+KEYCLOAK_OPERATOR_VERSION="${KEYCLOAK_OPERATOR_VERSION:-26.0.0}"
+KEYCLOAK_RESOURCES_URL="${KEYCLOAK_RESOURCES_URL:-https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/$KEYCLOAK_OPERATOR_VERSION/kubernetes}"
+
 DOCKER_CONFIG="${DOCKER_CONFIG:-/tmp/opencode/docker-empty}"
 
 # ==============================================================================
@@ -64,7 +67,7 @@ die() {
 # 1. Prerequisites
 # ==============================================================================
 
-log "[1/8] Checking prerequisites"
+log "[1/9] Checking prerequisites"
 
 for cmd in docker kind kubectl; do
     command -v "$cmd" >/dev/null 2>&1 ||
@@ -82,11 +85,11 @@ kubectl config use-context "kind-$CLUSTER_NAME" >/dev/null
 [[ -x "$ISTIOCTL" ]] ||
     die "istioctl not found at $ISTIOCTL"
 
-[[ -d "$K8S_MANIFEST" ]] ||
-    die "Kubernetes manifest directory not found: $K8S_MANIFEST"
+[[ -f "$K8S_MANIFEST/kustomization.yaml" ]] ||
+    die "Root Kubernetes kustomization.yaml not found."
 
-[[ -d "$ISTIO_MANIFEST" ]] ||
-    die "Istio manifest directory not found: $ISTIO_MANIFEST"
+[[ -f "$ISTIO_MANIFEST/kustomization.yaml" ]] ||
+    die "Istio kustomization.yaml not found."
 
 kubectl wait \
     --for=condition=Ready \
@@ -107,7 +110,7 @@ echo "Namespace: $NAMESPACE"
 # 2. Preload Istio images into every Kind node
 # ==============================================================================
 
-log "[2/8] Preloading Istio images into Kind nodes"
+log "[2/9] Preloading Istio images into Kind nodes"
 
 IMAGES=(
     "docker.io/istio/pilot:$ISTIO_VERSION"
@@ -115,14 +118,14 @@ IMAGES=(
     "docker.io/library/busybox:1.28"
 )
 
+mkdir -p "$DOCKER_CONFIG"
+
 for image in "${IMAGES[@]}"; do
     echo
     echo "Preparing image: $image"
 
     if ! docker image inspect "$image" >/dev/null 2>&1; then
         echo "Pulling $image..."
-
-        mkdir -p "$DOCKER_CONFIG"
 
         DOCKER_CONFIG="$DOCKER_CONFIG" \
             docker pull --platform=linux/amd64 "$image"
@@ -151,36 +154,53 @@ echo
 echo "Istio images imported into all Kind nodes."
 
 # ==============================================================================
-# 3. Install Istio control plane
-# ==============================================================================
+# 3. Install/reconcile Istio control plane
 
-log "[3/8] Installing Istio control plane"
 
-if kubectl get namespace istio-system >/dev/null 2>&1 &&
-   kubectl -n istio-system get deployment istiod >/dev/null 2>&1; then
+log "[3/9] Checking Istio control plane"
 
-    echo "Istio control plane already exists."
+if kubectl -n istio-system get deployment istiod >/dev/null 2>&1 &&
+   kubectl -n istio-system rollout status deployment/istiod \
+       --timeout=10s >/dev/null 2>&1; then
+
+    echo "Istiod is already healthy. Skipping installation."
 
 else
-
-    echo "Installing Istio..."
+    echo "Istiod is missing or unhealthy. Installing/reconciling Istio..."
 
     "$ISTIOCTL" install \
         --set profile=default \
         --set values.global.imagePullPolicy=IfNotPresent \
         -y
 
+    kubectl -n istio-system rollout status deployment/istiod \
+        --timeout=240s
 fi
 
-kubectl -n istio-system rollout status \
-    deployment/istiod \
-    --timeout=240s
+echo "Istiod is ready."
+
 
 # ==============================================================================
 # 4. Configure ingress gateway
 # ==============================================================================
 
-log "[4/8] Configuring Istio ingress gateway"
+log "[4/9] Configuring Istio ingress gateway"
+
+# Ensure the Kind control-plane node is eligible for the ingress gateway.
+CONTROL_PLANE_NODES="$(
+    kubectl get nodes \
+        -l node-role.kubernetes.io/control-plane \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}'
+)"
+
+[[ -n "$CONTROL_PLANE_NODES" ]] ||
+    die "No Kubernetes control-plane node found."
+
+while IFS= read -r node; do
+    [[ -n "$node" ]] || continue
+
+    kubectl label node "$node" ingress-ready=true --overwrite
+done <<< "$CONTROL_PLANE_NODES"
 
 # Avoid conflict with NGINX using host port 80.
 if kubectl -n ingress-nginx \
@@ -190,41 +210,12 @@ if kubectl -n ingress-nginx \
 
     kubectl -n ingress-nginx \
         scale deployment ingress-nginx-controller --replicas=0
-
 fi
 
-GATEWAY_PATCH='[
-  {
-    "op":"add",
-    "path":"/spec/template/spec/nodeSelector",
-    "value":{"ingress-ready":"true"}
-  },
-  {
-    "op":"add",
-    "path":"/spec/template/spec/containers/0/ports",
-    "value":[
-      {"containerPort":8080,"hostPort":80,"name":"http2"},
-      {"containerPort":8443,"hostPort":443,"name":"https"}
-    ]
-  },
-  {
-    "op":"add",
-    "path":"/spec/template/spec/tolerations",
-    "value":[
-      {
-        "key":"node-role.kubernetes.io/control-plane",
-        "operator":"Exists",
-        "effect":"NoSchedule"
-      }
-    ]
-  }
-]'
-
-# Apply the patch only if the gateway exists.
+# Patch Istio ingress gateway to use Kind host ports 80 and 443.
 if kubectl -n istio-system \
     get deployment istio-ingressgateway >/dev/null 2>&1; then
 
-    # Use merge patch so reruns do not fail when fields already exist.
     kubectl -n istio-system patch deployment istio-ingressgateway \
         --type=strategic \
         -p='{
@@ -245,8 +236,18 @@ if kubectl -n istio-system \
                   {
                     "name":"istio-proxy",
                     "ports":[
-                      {"containerPort":8080,"hostPort":80,"name":"http2","protocol":"TCP"},
-                      {"containerPort":8443,"hostPort":443,"name":"https","protocol":"TCP"}
+                      {
+                        "containerPort":8080,
+                        "hostPort":80,
+                        "name":"http2",
+                        "protocol":"TCP"
+                      },
+                      {
+                        "containerPort":8443,
+                        "hostPort":443,
+                        "name":"https",
+                        "protocol":"TCP"
+                      }
                     ]
                   }
                 ]
@@ -263,24 +264,89 @@ kubectl -n istio-system rollout status \
     deployment/istio-ingressgateway \
     --timeout=240s
 
+echo
+echo "Istio ingress gateway configured."
+
 # ==============================================================================
-# 5. Enable sidecar injection
+# 5. Install Keycloak operator
 # ==============================================================================
 
-log "[5/8] Enabling Istio sidecar injection"
+log "[5/9] Installing Keycloak operator"
 
 kubectl create namespace "$NAMESPACE" \
     --dry-run=client -o yaml | kubectl apply -f -
+
+# Install CRDs if they are not already available.
+if ! kubectl get crd keycloaks.k8s.keycloak.org >/dev/null 2>&1 ||
+   ! kubectl get crd keycloakrealmimports.k8s.keycloak.org >/dev/null 2>&1; then
+
+    echo "Installing Keycloak CRDs..."
+
+    kubectl apply -f \
+        "$KEYCLOAK_RESOURCES_URL/keycloaks.k8s.keycloak.org-v1.yml"
+
+    kubectl apply -f \
+        "$KEYCLOAK_RESOURCES_URL/keycloakrealmimports.k8s.keycloak.org-v1.yml"
+fi
+
+kubectl wait \
+    --for=condition=Established \
+    crd/keycloaks.k8s.keycloak.org \
+    crd/keycloakrealmimports.k8s.keycloak.org \
+    --timeout=120s
+
+if ! kubectl -n "$NAMESPACE" \
+    get deployment keycloak-operator >/dev/null 2>&1; then
+
+    echo "Installing Keycloak operator..."
+
+    kubectl apply -n "$NAMESPACE" \
+        -f "$KEYCLOAK_RESOURCES_URL/kubernetes.yml"
+fi
+
+# Prevent the operator itself from receiving an Envoy sidecar.
+# The operator manages Keycloak resources and does not need application traffic
+# interception for this setup.
+kubectl -n "$NAMESPACE" patch deployment keycloak-operator \
+    --type=merge \
+    -p='{
+      "spec":{
+        "template":{
+          "metadata":{
+            "annotations":{
+              "sidecar.istio.io/inject":"false"
+            }
+          }
+        }
+      }
+    }'
+
+kubectl -n "$NAMESPACE" rollout status \
+    deployment/keycloak-operator \
+    --timeout=240s
+
+echo "Keycloak operator is ready."
+
+# ==============================================================================
+# 6. Enable automatic sidecar injection
+# ==============================================================================
+
+log "[6/9] Enabling Istio sidecar injection"
 
 kubectl label namespace "$NAMESPACE" \
     istio-injection=enabled \
     --overwrite
 
+echo
+echo "Automatic Envoy sidecar injection enabled for namespace: $NAMESPACE"
+
 # ==============================================================================
-# 6. Apply Kubernetes and Istio manifests
+# 7. Apply Kubernetes and Istio manifests
 # ==============================================================================
 
-log "[6/8] Applying Kubernetes manifests"
+log "[7/9] Applying Kubernetes and Istio manifests"
+
+echo "Applying application Kubernetes manifests..."
 
 kubectl apply -k "$K8S_MANIFEST"
 
@@ -290,31 +356,36 @@ echo "Applying Istio manifests..."
 kubectl apply -k "$ISTIO_MANIFEST"
 
 # ==============================================================================
-# 7. Restart existing application deployments
+# 8. Restart existing application Deployments
 # ==============================================================================
 
-log "[7/8] Restarting application deployments"
+log "[8/9] Restarting application Deployments"
 
-# Only restart application Deployments that actually exist.
-# StatefulSets (PostgreSQL, Redis and Kafka) are deliberately not restarted.
+# Restart all existing application Deployments so their pods are recreated
+# with Envoy sidecars.
+#
+# StatefulSets are deliberately excluded. The Keycloak operator is excluded.
+# Newly created Deployments already receive sidecars through namespace injection.
 
-APPLICATION_DEPLOYMENTS=(
-    ui
-    product-service
-    auth-service
-    cart-service
-    order-service
-    payment-service
-    store-service
-)
+DEPLOYMENTS="$(
+    kubectl get deployments \
+        -n "$NAMESPACE" \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}'
+)"
 
-for deploy in "${APPLICATION_DEPLOYMENTS[@]}"; do
+if [[ -z "$DEPLOYMENTS" ]]; then
+    echo "No application Deployments found."
+else
+    while IFS= read -r deploy; do
+        [[ -n "$deploy" ]] || continue
 
-    if kubectl -n "$NAMESPACE" \
-        get deployment "$deploy" >/dev/null 2>&1; then
+        if [[ "$deploy" == "keycloak-operator" ]]; then
+            echo "Skipping keycloak-operator."
+            continue
+        fi
 
         echo
-        echo "Restarting $deploy..."
+        echo "Restarting deployment: $deploy"
 
         kubectl -n "$NAMESPACE" \
             rollout restart "deployment/$deploy"
@@ -323,17 +394,14 @@ for deploy in "${APPLICATION_DEPLOYMENTS[@]}"; do
             rollout status "deployment/$deploy" \
             --timeout=240s
 
-    else
-        echo "Skipping $deploy: deployment does not exist."
-    fi
-
-done
+    done <<< "$DEPLOYMENTS"
+fi
 
 # ==============================================================================
-# 8. Final verification
+# 9. Final verification
 # ==============================================================================
 
-log "[8/8] Final verification"
+log "[9/9] Final verification"
 
 echo
 echo "========== KIND NODES =========="
@@ -368,6 +436,11 @@ echo "========== ISTIO PROXY STATUS =========="
 "$ISTIOCTL" proxy-status
 
 echo
+echo "========== INJECTION LABEL =========="
+kubectl get namespace "$NAMESPACE" \
+    --show-labels
+
+echo
 echo "=================================================="
 echo " ISTIO SETUP FINISHED"
 echo "=================================================="
@@ -375,4 +448,9 @@ echo
 echo "Cluster: $CLUSTER_NAME"
 echo "Namespace: $NAMESPACE"
 echo "Application URL: http://shopping-mart.local"
+echo "Istiod: istiod.istio-system.svc"
+echo "Envoy sidecars: enabled through namespace injection"
+echo
+echo "NOTE: Kind config must map host ports 80 and 443"
+echo "to the ingress-ready control-plane node."
 echo

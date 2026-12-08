@@ -1,7 +1,8 @@
+
 #!/usr/bin/env bash
-# Build the shopping-mart application images from APP_ROOT (Python APIs and
-# the Next.js UI) and load them into the kind cluster so no external registry
-# is required. UI_ROOT overrides the UI source directory.
+# Build Shopping Mart application images and load them into Kind.
+# KrakenD is handled separately by scripts/load-krakend.sh.
+
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,77 +10,133 @@ APP_ROOT="${APP_ROOT:-/var/www/shopping-mart}"
 UI_ROOT="${UI_ROOT:-$APP_ROOT/ui}"
 CLUSTER_NAME="${CLUSTER_NAME:-shopping-mart}"
 TAG="${TAG:-dev}"
+
 mkdir -p /tmp/opencode
+
 STAGE="$(mktemp -d /tmp/opencode/shopping-mart-build.XXXXXX)"
 trap 'rm -rf "$STAGE"' EXIT
 
-# ONLY build the product-service for now. 
-# Add auth-service, cart-service, etc., when you actually create them.
-SERVICES=(product-service)
+# Services whose source lives in this repository.
+SERVICES=(product-service cart-service auth-service order-service payment-service media-service notification-service search-service)
 
 mkdir -p "$STAGE/reqs" "$STAGE/services" "$STAGE/ui"
 
-# Copy shared Python code
+# Copy shared Python code.
 tar -C "$APP_ROOT" -cf - shared | tar -C "$STAGE" -xf -
 
+# Copy backend services.
 for service in "${SERVICES[@]}"; do
-  mkdir -p "$STAGE/services/$service"
-  tar -C "$APP_ROOT/services/$service" \
-    --exclude=.env --exclude=__pycache__ \
-    -cf - app requirements.txt | tar -C "$STAGE/services/$service" -xf -
-  cp "$APP_ROOT/services/$service/requirements.txt" "$STAGE/reqs/$service.txt"
+    mkdir -p "$STAGE/services/$service"
+
+    tar -C "$APP_ROOT/services/$service" \
+        --exclude=.env \
+        --exclude=__pycache__ \
+        -cf - app requirements.txt |
+        tar -C "$STAGE/services/$service" -xf -
+
+    cp "$APP_ROOT/services/$service/requirements.txt" \
+        "$STAGE/reqs/$service.txt"
 done
 
 cp "$REPO_ROOT/docker/requirements-extra.txt" "$STAGE/reqs/extra.txt"
 cp "$REPO_ROOT/docker/sitecustomize.py" "$STAGE/sitecustomize.py"
 
-# UI sources only (no installed dependencies or previous build output).
+# Copy UI sources.
 if [ ! -d "$UI_ROOT" ]; then
-  echo "UI source not found at $UI_ROOT (set UI_ROOT to override)" >&2
-  exit 1
+    echo "UI source not found at $UI_ROOT (set UI_ROOT to override)" >&2
+    exit 1
 fi
+
 tar -C "$UI_ROOT" \
-  --exclude=node_modules --exclude=.next --exclude=.git \
-  --exclude=.env --exclude='.env.*' \
-  -cf - . | tar -C "$STAGE/ui" -xf -
+    --exclude=node_modules \
+    --exclude=.next \
+    --exclude=.git \
+    --exclude=.env \
+    --exclude='.env.*' \
+    -cf - . |
+    tar -C "$STAGE/ui" -xf -
+
 cp "$REPO_ROOT/docker/ui.Dockerfile" "$STAGE/ui/Dockerfile"
 
-echo "Building python base image..."
-docker build -f "$REPO_ROOT/docker/python-base.Dockerfile" \
-  -t "shopping-mart/python-base:$TAG" "$STAGE"
+# Build Python base image.
+echo
+echo "Building Python base image..."
 
+docker build \
+    -f "$REPO_ROOT/docker/python-base.Dockerfile" \
+    -t "shopping-mart/python-base:$TAG" \
+    "$STAGE"
+
+# Build backend services.
+echo
 echo "Building backend services..."
+
 for service in "${SERVICES[@]}"; do
-  docker build -f "$REPO_ROOT/docker/services/$service.Dockerfile" \
-    -t "shopping-mart/$service:$TAG" "$STAGE"
+    docker build \
+        -f "$REPO_ROOT/docker/services/$service.Dockerfile" \
+        -t "shopping-mart/$service:$TAG" \
+        "$STAGE"
 done
 
+# Build UI.
+echo
 echo "Building UI..."
-docker build -f "$STAGE/ui/Dockerfile" \
-  -t "shopping-mart/ui:$TAG" \
-  --build-arg NEXT_PUBLIC_AUTH_SERVICE= \
-  --build-arg NEXT_PUBLIC_CART_SERVICE= \
-  --build-arg NEXT_PUBLIC_ORDER_SERVICE= \
-  --build-arg NEXT_PUBLIC_PAYMENT_SERVICE= \
-  --build-arg NEXT_PUBLIC_STORE_SERVICE= \
-  --build-arg NEXT_PUBLIC_PRODUCT_SERVICE= \
-  "$STAGE/ui"
 
-# Build layers are not needed at runtime; reclaim space before loading images.
+docker build --no-cache \
+    -f "$STAGE/ui/Dockerfile" \
+    -t "shopping-mart/ui:$TAG" \
+    --build-arg NEXT_PUBLIC_AUTH_SERVICE= \
+    --build-arg NEXT_PUBLIC_CART_SERVICE= \
+    --build-arg NEXT_PUBLIC_ORDER_SERVICE= \
+    --build-arg NEXT_PUBLIC_PAYMENT_SERVICE= \
+    --build-arg NEXT_PUBLIC_STORE_SERVICE= \
+    --build-arg NEXT_PUBLIC_PRODUCT_SERVICE= \
+    --build-arg NEXT_PUBLIC_MEDIA_SERVICE= \
+    --build-arg NEXT_PUBLIC_SEARCH_SERVICE= \
+    --build-arg NEXT_PUBLIC_NOTIFICATION_SERVICE= \
+    "$STAGE/ui"
+
+# Clean build cache.
+echo
+echo "Cleaning Docker build cache..."
+
 docker builder prune -f >/dev/null || true
 
+# Prepare application images for Kind.
+# KrakenD is intentionally excluded.
 IMAGES=("shopping-mart/python-base:$TAG")
+
 for service in "${SERVICES[@]}"; do
-  IMAGES+=("shopping-mart/$service:$TAG")
+    IMAGES+=("shopping-mart/$service:$TAG")
 done
+
 IMAGES+=("shopping-mart/ui:$TAG")
 
+# Load application images into Kind.
 if [ "${SKIP_LOAD:-0}" -eq 0 ]; then
-  for image in "${IMAGES[@]}"; do
-    kind load docker-image --name "$CLUSTER_NAME" "$image"
-  done
-  echo "Loaded images into kind cluster '$CLUSTER_NAME':"
+    echo
+    echo "Loading application images into Kind cluster: $CLUSTER_NAME"
+
+    for image in "${IMAGES[@]}"; do
+        echo
+        echo "Loading $image..."
+
+        kind load docker-image \
+            --name "$CLUSTER_NAME" \
+            "$image"
+    done
+
+    echo
+    echo "Application images loaded into Kind cluster '$CLUSTER_NAME'."
 else
-  echo "Built images locally (SKIP_LOAD=1):"
+    echo
+    echo "Built application images locally (SKIP_LOAD=1)."
 fi
+
+echo
+echo "Application images:"
 printf '  - %s\n' "${IMAGES[@]}"
+
+echo
+echo "Image build completed."
+echo "KrakenD image loading is handled separately by scripts/load-krakend.sh."

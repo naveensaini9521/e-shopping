@@ -56,3 +56,12 @@ docker pull --platform linux/amd64 docker.io/istio/pilot:1.32.0
 
 #### Fix Database
 kubectl -n shopping-mart exec -it postgres-0 -- psql -U admin -d postgres -c "CREATE DATABASE keycloak OWNER admin;"
+
+
+
+#### Kubernetes dashboard
+
+kubectl proxy
+
+admin token
+ kubectl create token dashboard-admin-sa

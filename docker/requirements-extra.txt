@@ -1,2 +1,4 @@
 requests==2.31.0
 six==1.16.0
+redis==5.0.1
+aiokafka==0.10.0

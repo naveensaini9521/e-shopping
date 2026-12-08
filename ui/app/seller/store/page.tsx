@@ -4,7 +4,11 @@
 import { useEffect, useState } from "react";
 import { storeApi, productApi } from "@/lib/api";
 import toast from "react-hot-toast";
-import { Store, Loader2, Save, ArrowLeft, Edit, PlusCircle, Trash2, Package } from "lucide-react";
+import { 
+  Store, Loader2, Save, ArrowLeft, Edit, PlusCircle, 
+  Trash2, Package, Image as ImageIcon, X, Search
+} from "lucide-react";
+import Link from "next/link";
 import type { Product } from "@/lib/types";
 
 export default function SellerStorePage() {
@@ -13,12 +17,20 @@ export default function SellerStorePage() {
   const [hasStore, setHasStore] = useState(false);
   const [isEditing, setIsEditing] = useState(false); 
   
+  // Store Data
   const [storeData, setStoreData] = useState({ name: "", description: "" });
   const [editData, setEditData] = useState({ name: "", description: "" });
   
+  // Products Data
   const [products, setProducts] = useState<Product[]>([]);
   const [showAddProduct, setShowAddProduct] = useState(false);
-  const [newProduct, setNewProduct] = useState({ name: "", price: "", stock: "", description: "" });
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Add Product Form State
+  const [newProduct, setNewProduct] = useState({ 
+    name: "", description: "", price: "", stock: "", images: [] as string[]
+  });
+  const [imageUrlInput, setImageUrlInput] = useState("");
 
   // Load Store and Products
   useEffect(() => {
@@ -74,31 +86,46 @@ export default function SellerStorePage() {
   };
 
   // Create Product
+  const handleAddImage = () => {
+    if (!imageUrlInput) return;
+    if (newProduct.images.length >= 10) {
+      toast.error("Maximum 10 images allowed");
+      return;
+    }
+    setNewProduct({ ...newProduct, images: [...newProduct.images, imageUrlInput] });
+    setImageUrlInput("");
+  };
+
+  const handleRemoveImage = (index: number) => {
+    setNewProduct({ ...newProduct, images: newProduct.images.filter((_, i) => i !== index) });
+  };
+
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (newProduct.images.length < 3) {
+      toast.error("Please add at least 3 images");
+      return;
+    }
     try {
       await productApi.createProduct({
         name: newProduct.name,
         description: newProduct.description,
         price: Number(newProduct.price),
         stock: Number(newProduct.stock),
-        category_id: null,
+        category_id: null, // Can be extended with category dropdown later
+        images: newProduct.images,
       });
       toast.success("Product added successfully!");
       setShowAddProduct(false);
-      setNewProduct({ name: "", price: "", stock: "", description: "" });
+      setNewProduct({ name: "", description: "", price: "", stock: "", images: [] });
       
-      // Refresh products
       const prodRes = await productApi.getMyProducts();
       setProducts(Array.isArray(prodRes.data) ? prodRes.data : []);
     } catch (error: any) {
-      // Show the exact error from Python
-      const msg = error.response?.data?.detail || "Failed to add product";
-      toast.error(msg);
+      toast.error(error.response?.data?.detail || "Failed to add product");
     }
   };
 
-  // Delete Product
   const handleDeleteProduct = async (id: number) => {
     if (!confirm("Are you sure you want to delete this product?")) return;
     try {
@@ -110,32 +137,36 @@ export default function SellerStorePage() {
     }
   };
 
-  if (loading) return <div className="flex justify-center mt-32"><Loader2 className="w-8 h-8 animate-spin" /></div>;
+  const filteredProducts = products.filter(p => 
+    p.name.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  if (loading) return <div className="flex justify-center mt-32"><Loader2 className="w-10 h-10 animate-spin text-indigo-600" /></div>;
 
   // ---------------------------------------------------------
   // VIEW 1: NO STORE YET (Create Form)
   // ---------------------------------------------------------
   if (!hasStore) {
     return (
-      <div className="container mx-auto mt-16 max-w-2xl px-4">
-        <div className="rounded-2xl border bg-white p-8 shadow-sm dark:bg-gray-800 dark:border-gray-700">
-          <div className="flex flex-col items-center mb-6 text-center">
-            <div className="h-16 w-16 bg-indigo-100 dark:bg-indigo-900/30 rounded-full flex items-center justify-center mb-4">
-              <Store className="h-8 w-8 text-indigo-600 dark:text-indigo-400" />
+      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 pt-24 pb-12 px-4 flex justify-center">
+        <div className="max-w-md w-full bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 p-8">
+          <div className="flex flex-col items-center mb-8 text-center">
+            <div className="h-20 w-20 bg-indigo-50 dark:bg-indigo-900/30 rounded-full flex items-center justify-center mb-4">
+              <Store className="h-10 w-10 text-indigo-600 dark:text-indigo-400" />
             </div>
-            <h1 className="text-3xl font-bold dark:text-white">Register Your Store</h1>
+            <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Register Your Store</h1>
             <p className="text-gray-500 mt-2">You need a store to start selling products.</p>
           </div>
-          <form onSubmit={handleCreateStore} className="space-y-4">
+          <form onSubmit={handleCreateStore} className="space-y-5">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Store Name</label>
-              <input type="text" required value={storeData.name} onChange={(e) => setStoreData({ ...storeData, name: e.target.value })} className="mt-1 w-full rounded-lg border p-2 dark:bg-gray-700 dark:text-white" />
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Store Name *</label>
+              <input type="text" required value={storeData.name} onChange={(e) => setStoreData({ ...storeData, name: e.target.value })} className="w-full rounded-xl border p-3 dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-indigo-500" placeholder="e.g. Naveen's Electronics" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Description</label>
-              <textarea value={storeData.description} onChange={(e) => setStoreData({ ...storeData, description: e.target.value })} className="mt-1 w-full rounded-lg border p-2 dark:bg-gray-700 dark:text-white" rows={4} />
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
+              <textarea value={storeData.description} onChange={(e) => setStoreData({ ...storeData, description: e.target.value })} className="w-full rounded-xl border p-3 dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-indigo-500" rows={3} placeholder="Tell customers about your store..." />
             </div>
-            <button type="submit" disabled={saving} className="w-full flex justify-center items-center gap-2 rounded-lg bg-indigo-600 px-4 py-3 text-white font-semibold hover:bg-indigo-700">
+            <button type="submit" disabled={saving} className="w-full flex justify-center items-center gap-2 rounded-xl bg-indigo-600 px-4 py-3.5 text-white font-bold hover:bg-indigo-700 transition-colors shadow-sm">
               {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Store className="w-5 h-5" />} Create Store
             </button>
           </form>
@@ -145,110 +176,173 @@ export default function SellerStorePage() {
   }
 
   // ---------------------------------------------------------
-  // VIEW 2: STORE DASHBOARD (Default View)
+  // VIEW 2 & 3: DASHBOARD / EDIT SETTINGS
   // ---------------------------------------------------------
-  if (!isEditing) {
-    return (
-      <div className="container mx-auto mt-16 px-4 max-w-5xl pb-12">
-        {/* Store Header */}
-        <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-100 dark:border-gray-700 flex items-center justify-between mb-8">
-          <div className="flex items-center gap-4">
-            <div className="h-16 w-16 bg-indigo-100 dark:bg-indigo-900/30 rounded-full flex items-center justify-center">
-              <Store className="h-8 w-8 text-indigo-600 dark:text-indigo-400" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold dark:text-white">{storeData.name}</h1>
-              <p className="text-gray-500">{storeData.description}</p>
-            </div>
-          </div>
-          <button onClick={() => setIsEditing(true)} className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 dark:border-gray-600 dark:text-white dark:hover:bg-gray-700">
-            <Edit className="w-4 h-4" /> Edit Settings
-          </button>
+  return (
+    <div className="bg-gray-50 dark:bg-gray-900 min-h-screen pt-20 pb-12">
+      <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-7xl">
+        
+        {/* Store Header Card */}
+        <div className="bg-white dark:bg-gray-800 rounded-3xl p-8 shadow-sm border border-gray-100 dark:border-gray-700 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 mb-8 relative overflow-hidden">
+          {/* Decorative background */}
+          <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-50 dark:bg-indigo-900/10 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none" />
+          
+          {isEditing ? (
+            <form onSubmit={handleUpdateStore} className="w-full max-w-2xl z-10">
+              <h2 className="text-xl font-bold mb-4 dark:text-white">Edit Store Details</h2>
+              <div className="space-y-4">
+                <input type="text" required value={editData.name} onChange={(e) => setEditData({ ...editData, name: e.target.value })} className="w-full rounded-lg border p-3 dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-indigo-500" />
+                <textarea value={editData.description} onChange={(e) => setEditData({ ...editData, description: e.target.value })} className="w-full rounded-lg border p-3 dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-indigo-500" rows={2} />
+                <div className="flex gap-3">
+                  <button type="submit" disabled={saving} className="flex items-center gap-2 bg-green-600 text-white px-6 py-2 rounded-lg font-medium hover:bg-green-700">
+                    {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save
+                  </button>
+                  <button type="button" onClick={() => setIsEditing(false)} className="bg-gray-100 text-gray-700 px-6 py-2 rounded-lg font-medium hover:bg-gray-200">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </form>
+          ) : (
+            <>
+              <div className="flex items-center gap-6 z-10">
+                <div className="h-20 w-20 bg-indigo-100 dark:bg-indigo-900/30 rounded-2xl flex items-center justify-center shadow-inner">
+                  <Store className="h-10 w-10 text-indigo-600 dark:text-indigo-400" />
+                </div>
+                <div>
+                  <h1 className="text-3xl font-extrabold text-gray-900 dark:text-white tracking-tight">{storeData.name}</h1>
+                  <p className="text-gray-500 mt-1 max-w-lg">{storeData.description || "No description provided."}</p>
+                  <span className="inline-block mt-3 px-3 py-1 bg-green-100 text-green-700 rounded-full text-xs font-bold uppercase tracking-wide">
+                    Active Store
+                  </span>
+                </div>
+              </div>
+              <button onClick={() => setIsEditing(true)} className="z-10 flex items-center gap-2 px-5 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-xl font-medium hover:bg-gray-50 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:hover:bg-gray-600 transition-colors shadow-sm">
+                <Edit className="w-4 h-4" /> Edit Settings
+              </button>
+            </>
+          )}
         </div>
 
         {/* Product Section */}
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-bold dark:text-white">My Products ({products.length})</h2>
-          <button onClick={() => setShowAddProduct(!showAddProduct)} className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">
-            <PlusCircle className="w-4 h-4" /> Add Product
-          </button>
+        <div className="flex flex-col sm:flex-row items-center justify-between mb-6 gap-4">
+          <h2 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
+            <Package className="w-6 h-6 text-indigo-600" /> My Products ({products.length})
+          </h2>
+          <div className="flex gap-3 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <input 
+                type="text" placeholder="Search products..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-4 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+              />
+            </div>
+            <button onClick={() => setShowAddProduct(true)} className="flex items-center justify-center gap-2 px-5 py-2.5 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 shadow-sm shadow-indigo-500/20 transition-all hover:-translate-y-0.5 whitespace-nowrap">
+              <PlusCircle className="w-5 h-5" /> Add Product
+            </button>
+          </div>
         </div>
 
-        {/* Add Product Form */}
-        {showAddProduct && (
-          <form onSubmit={handleCreateProduct} className="mb-6 bg-gray-50 dark:bg-gray-800 p-4 rounded-xl border dark:border-gray-700 grid grid-cols-1 sm:grid-cols-2 gap-4">
-             <input type="text" placeholder="Product Name" required value={newProduct.name} onChange={e => setNewProduct({...newProduct, name: e.target.value})} className="p-2 border rounded dark:bg-gray-700 dark:text-white" />
-             <input type="number" placeholder="Price" required value={newProduct.price} onChange={e => setNewProduct({...newProduct, price: e.target.value})} className="p-2 border rounded dark:bg-gray-700 dark:text-white" />
-             <input type="number" placeholder="Stock" required value={newProduct.stock} onChange={e => setNewProduct({...newProduct, stock: e.target.value})} className="p-2 border rounded dark:bg-gray-700 dark:text-white" />
-             <input type="text" placeholder="Description" value={newProduct.description} onChange={e => setNewProduct({...newProduct, description: e.target.value})} className="p-2 border rounded dark:bg-gray-700 dark:text-white" />
-             <button type="submit" className="col-span-full bg-green-600 text-white p-2 rounded hover:bg-green-700">Save Product</button>
-          </form>
-        )}
-
-        {/* Product List */}
-        {products.length === 0 ? (
-          <div className="text-center py-16 bg-gray-50 dark:bg-gray-800 rounded-xl border border-dashed dark:border-gray-700">
-            <Package className="w-12 h-12 text-gray-400 mx-auto mb-3" />
-            <p className="text-gray-500">No products yet. Click "Add Product" to start selling.</p>
+        {/* Product Grid */}
+        {filteredProducts.length === 0 ? (
+          <div className="text-center py-20 bg-white dark:bg-gray-800 rounded-3xl border border-dashed border-gray-300 dark:border-gray-600">
+            <Package className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+            <p className="text-gray-500 text-lg">No products yet. Start building your catalog!</p>
           </div>
         ) : (
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 overflow-hidden">
-            <table className="w-full">
-              <thead className="bg-gray-50 dark:bg-gray-900/50">
-                <tr>
-                  <th className="px-4 py-3 text-left text-sm font-medium text-gray-500">Product</th>
-                  <th className="px-4 py-3 text-left text-sm font-medium text-gray-500">Price</th>
-                  <th className="px-4 py-3 text-left text-sm font-medium text-gray-500">Stock</th>
-                  <th className="px-4 py-3 text-right text-sm font-medium text-gray-500">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                {products.map(p => (
-                  <tr key={p.id}>
-                    <td className="px-4 py-3 text-sm font-medium dark:text-white">{p.name}</td>
-                    <td className="px-4 py-3 text-sm dark:text-gray-300">${p.price}</td>
-                    <td className="px-4 py-3 text-sm dark:text-gray-300">{p.stock}</td>
-                    <td className="px-4 py-3 text-right">
-                      <button onClick={() => handleDeleteProduct(p.id)} className="text-red-500 hover:text-red-700 p-1">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            {filteredProducts.map(p => {
+              const mainImage = p.images && p.images.length > 0 ? p.images[0] : null;
+              return (
+                <div key={p.id} className="group bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col overflow-hidden">
+                  <div className="relative h-48 bg-gray-50 dark:bg-gray-900 flex items-center justify-center overflow-hidden">
+                    {mainImage ? (
+                      <img src={mainImage} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                    ) : (
+                      <Package className="w-16 h-16 text-gray-300" />
+                    )}
+                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3 z-10">
+                      <button onClick={() => handleDeleteProduct(p.id)} className="p-3 bg-red-500 text-white rounded-full hover:bg-red-600"><Trash2 className="w-5 h-5" /></button>
+                    </div>
+                  </div>
+                  <div className="p-5 flex flex-col flex-grow">
+                    <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">ID: #{p.id}</span>
+                    <h3 className="text-lg font-bold text-gray-900 dark:text-white leading-tight mb-2 line-clamp-1">{p.name}</h3>
+                    <div className="mt-auto pt-4 flex items-center justify-between border-t border-gray-100 dark:border-gray-700">
+                      <span className="text-xl font-extrabold text-gray-900 dark:text-white">${Number(p.price).toFixed(2)}</span>
+                      <span className="text-sm font-medium text-gray-500">{p.stock} in stock</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
-    );
-  }
 
-  // ---------------------------------------------------------
-  // VIEW 3: EDIT SETTINGS (Only shows when isEditing = true)
-  // ---------------------------------------------------------
-  return (
-    <div className="container mx-auto mt-16 max-w-2xl px-4 pb-12">
-      <button onClick={() => setIsEditing(false)} className="flex items-center gap-2 text-indigo-600 mb-6 hover:underline">
-        <ArrowLeft className="w-4 h-4" /> Back to Dashboard
-      </button>
-      
-      <div className="rounded-2xl border bg-white p-8 shadow-sm dark:bg-gray-800 dark:border-gray-700">
-        <h1 className="text-2xl font-bold dark:text-white mb-6">Edit Store Settings</h1>
-        
-        <form onSubmit={handleUpdateStore} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Store Name</label>
-            <input type="text" required value={editData.name} onChange={(e) => setEditData({ ...editData, name: e.target.value })} className="mt-1 w-full rounded-lg border p-2 dark:bg-gray-700 dark:text-white" />
+      {/* Add Product Modal Overlay */}
+      {showAddProduct && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between p-6 border-b border-gray-100 dark:border-gray-700 sticky top-0 bg-white dark:bg-gray-800 z-10">
+              <div>
+                <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Add New Product</h2>
+                <p className="text-sm text-gray-500">List a new item in your store.</p>
+              </div>
+              <button onClick={() => setShowAddProduct(false)} className="p-2 text-gray-400 hover:text-gray-600 bg-gray-100 dark:bg-gray-700 rounded-full"><X className="w-5 h-5" /></button>
+            </div>
+            
+            <form onSubmit={handleCreateProduct} className="p-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Product Name *</label>
+                  <input type="text" required value={newProduct.name} onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })} className="w-full rounded-lg border p-3 dark:bg-gray-700 dark:text-white" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Price ($) *</label>
+                  <input type="number" step="0.01" required value={newProduct.price} onChange={(e) => setNewProduct({ ...newProduct, price: e.target.value })} className="w-full rounded-lg border p-3 dark:bg-gray-700 dark:text-white" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Stock Quantity *</label>
+                  <input type="number" required value={newProduct.stock} onChange={(e) => setNewProduct({ ...newProduct, stock: e.target.value })} className="w-full rounded-lg border p-3 dark:bg-gray-700 dark:text-white" />
+                </div>
+
+                {/* Image Upload Section */}
+                <div className="md:col-span-2 border-t border-gray-100 dark:border-gray-700 pt-5 mt-2">
+                  <label className="block text-sm font-medium mb-2 dark:text-gray-300">Product Images (Min 3, Max 10) *</label>
+                  <div className="flex gap-2 mb-4">
+                    <input type="url" placeholder="Paste image URL..." value={imageUrlInput} onChange={(e) => setImageUrlInput(e.target.value)} className="flex-1 rounded-lg border p-3 dark:bg-gray-700 dark:text-white" />
+                    <button type="button" onClick={handleAddImage} className="bg-indigo-100 text-indigo-700 px-4 py-2 rounded-lg font-semibold hover:bg-indigo-200">Add</button>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
+                    {newProduct.images.map((url, index) => (
+                      <div key={index} className="relative group rounded-lg overflow-hidden border border-gray-200">
+                        <img src={url} alt={`Preview`} className="w-full h-20 object-cover" />
+                        <button type="button" onClick={() => handleRemoveImage(index)} className="absolute top-1 right-1 bg-red-500 text-white p-1 rounded-full opacity-0 group-hover:opacity-100"><X className="w-3 h-3" /></button>
+                      </div>
+                    ))}
+                    {newProduct.images.length === 0 && (
+                      <div className="col-span-full py-4 text-center text-gray-400 border-2 border-dashed rounded-lg">
+                        <ImageIcon className="w-6 h-6 mx-auto mb-1 opacity-50" />
+                        <p className="text-xs">No images yet</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Description</label>
+                  <textarea rows={3} value={newProduct.description} onChange={(e) => setNewProduct({ ...newProduct, description: e.target.value })} className="w-full rounded-lg border p-3 dark:bg-gray-700 dark:text-white" />
+                </div>
+              </div>
+              <div className="mt-8 flex justify-end gap-3 pt-4 border-t border-gray-100 dark:border-gray-700">
+                <button type="button" onClick={() => setShowAddProduct(false)} className="px-6 py-2.5 rounded-lg text-gray-700 bg-gray-100 font-medium">Cancel</button>
+                <button type="submit" className="px-6 py-2.5 rounded-lg text-white bg-indigo-600 font-medium hover:bg-indigo-700 shadow-sm">Publish Product</button>
+              </div>
+            </form>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Description</label>
-            <textarea value={editData.description} onChange={(e) => setEditData({ ...editData, description: e.target.value })} className="mt-1 w-full rounded-lg border p-2 dark:bg-gray-700 dark:text-white" rows={4} />
-          </div>
-          <button type="submit" disabled={saving} className="w-full flex justify-center items-center gap-2 rounded-lg bg-green-600 px-4 py-3 text-white font-semibold hover:bg-green-700">
-            {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Save className="w-5 h-5" />} Save Changes
-          </button>
-        </form>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

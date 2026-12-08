@@ -1,112 +1,122 @@
-
 #!/usr/bin/env bash
 # Complete Shopping Mart local infrastructure setup.
-# Creates Kind, builds and loads images, installs Istio and deploys manifests.
+# Creates Kind, builds and loads images, installs Istio,
+# deploys Kubernetes manifests, configures KrakenD, and maps the local domain.
 
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 APP_ROOT="${APP_ROOT:-/var/www/shopping-mart}"
 CLUSTER_NAME="${CLUSTER_NAME:-shopping-mart}"
 TAG="${TAG:-dev}"
+
 KIND_CONFIG="${KIND_CONFIG:-$REPO_ROOT/infrastructure/kind/kind-config.yaml}"
+KRAKEND_IMAGE="${KRAKEND_IMAGE:-krakend:3.0.6}"
 
 BUILD_SCRIPT="$REPO_ROOT/scripts/build-images.sh"
 ISTIO_SCRIPT="$REPO_ROOT/scripts/setup-istio.sh"
+KRAKEND_LOADER="$REPO_ROOT/scripts/load-krakend.sh"
+LOCAL_DOMAIN_SCRIPT="$REPO_ROOT/scripts/setup-local-domain.sh"
 
-echo
-echo "=========================================="
-echo " SHOPPING MART - COMPLETE SETUP"
-echo "=========================================="
+KRAKEND_DIR="$REPO_ROOT/k8s/krakend"
+NAMESPACE="${NAMESPACE:-shopping-mart}"
 
-# 1. Check required commands
-echo
-echo "[1/7] Checking prerequisites..."
+SKIP_BUILD=0
 
-for cmd in docker kind kubectl; do
-    command -v "$cmd" >/dev/null 2>&1 || {
-        echo "ERROR: $cmd is not installed." >&2
-        exit 1
-    }
+for arg in "$@"; do
+  case "$arg" in
+    --skip-build) SKIP_BUILD=1 ;;
+    -h|--help)
+      echo "Usage: $0 [--skip-build]"
+      echo "  --skip-build  Reuse existing application images."
+      echo "                KrakenD is still loaded into kind."
+      exit 0
+      ;;
+    *) echo "Unknown option: $arg" >&2; exit 1 ;;
+  esac
 done
 
-docker info >/dev/null 2>&1 || {
-    echo "ERROR: Docker is not running." >&2
-    exit 1
+log() {
+  echo
+  echo "=========================================="
+  echo " $1"
+  echo "=========================================="
 }
 
-[[ -f "$KIND_CONFIG" ]] || {
-    echo "ERROR: Kind config not found: $KIND_CONFIG" >&2
-    exit 1
-}
+# 1. Check prerequisites
+log "[1/10] Checking prerequisites"
 
-[[ -x "$BUILD_SCRIPT" ]] || {
-    echo "ERROR: build-images.sh is missing or not executable." >&2
-    exit 1
-}
+for cmd in docker kind kubectl; do
+  command -v "$cmd" >/dev/null 2>&1 || { echo "ERROR: $cmd is not installed." >&2; exit 1; }
+done
 
-[[ -x "$ISTIO_SCRIPT" ]] || {
-    echo "ERROR: setup-istio.sh is missing or not executable." >&2
-    exit 1
-}
+docker info >/dev/null 2>&1 || { echo "ERROR: Docker is not running." >&2; exit 1; }
+[[ -f "$KIND_CONFIG" ]] || { echo "ERROR: Kind config not found: $KIND_CONFIG" >&2; exit 1; }
 
-# 2. Create Kind cluster if needed
-echo
-echo "[2/7] Checking Kind cluster..."
+for script in "$BUILD_SCRIPT" "$ISTIO_SCRIPT" "$KRAKEND_LOADER" "$LOCAL_DOMAIN_SCRIPT"; do
+  [[ -x "$script" ]] || { echo "ERROR: $script is missing or not executable." >&2; exit 1; }
+done
+
+[[ -f "$KRAKEND_DIR/kustomization.yaml" ]] || { echo "ERROR: KrakenD manifests not found in $KRAKEND_DIR" >&2; exit 1; }
+
+# 2. Create or reuse Kind cluster
+log "[2/10] Checking Kind cluster"
 
 if kind get clusters | grep -Fxq "$CLUSTER_NAME"; then
-    echo "Cluster '$CLUSTER_NAME' already exists. Reusing it."
+  echo "Cluster '$CLUSTER_NAME' already exists. Reusing it."
 else
-    echo "Creating Kind cluster '$CLUSTER_NAME'..."
-
-    kind create cluster \
-        --name "$CLUSTER_NAME" \
-        --config "$KIND_CONFIG" \
-        --wait 5m
+  echo "Creating Kind cluster '$CLUSTER_NAME'..."
+  kind create cluster --name "$CLUSTER_NAME" --config "$KIND_CONFIG" --wait 5m
 fi
 
 kubectl config use-context "kind-$CLUSTER_NAME"
+kubectl cluster-info
 
-# 3. Wait for all nodes
-echo
-echo "[3/7] Waiting for Kubernetes nodes..."
-
-kubectl wait \
-    --for=condition=Ready \
-    nodes \
-    --all \
-    --timeout=180s
-
+# 3. Wait for Kubernetes nodes
+log "[3/10] Waiting for Kubernetes nodes"
+kubectl wait --for=condition=Ready nodes --all --timeout=180s
 kubectl get nodes -o wide
 
 # 4. Build and load application images
-echo
-echo "[4/7] Building and loading application images..."
+log "[4/10] Building and loading application images"
+if [ "$SKIP_BUILD" -eq 1 ]; then
+  echo "Skipping application image build."
+else
+  APP_ROOT="$APP_ROOT" CLUSTER_NAME="$CLUSTER_NAME" TAG="$TAG" "$BUILD_SCRIPT"
+fi
 
-APP_ROOT="$APP_ROOT" \
-CLUSTER_NAME="$CLUSTER_NAME" \
-TAG="$TAG" \
-"$BUILD_SCRIPT"
+# Always load KrakenD using the direct containerd importer.
+log "Loading KrakenD image"
+CLUSTER_NAME="$CLUSTER_NAME" KRAKEND_IMAGE="$KRAKEND_IMAGE" "$KRAKEND_LOADER"
 
-# 5. Install Istio and deploy Kubernetes manifests
-echo
-echo "[5/7] Installing Istio and deploying manifests..."
+# 5. Install Istio
+log "[5/10] Installing Istio"
+CLUSTER_NAME="$CLUSTER_NAME" "$ISTIO_SCRIPT"
 
-CLUSTER_NAME="$CLUSTER_NAME" \
-"$ISTIO_SCRIPT"
+# 6. Deploy KrakenD API Gateway
+log "[6/10] Deploying KrakenD API Gateway"
+kubectl apply -k "$KRAKEND_DIR"
+kubectl rollout status deployment/krakend -n "$NAMESPACE" --timeout=180s
 
-# 6. Verify Kubernetes workloads
-echo
-echo "[6/7] Checking application workloads..."
+# 7. Deploy and Configure MinIO
+log "[7/10] Deploying and Configuring MinIO"
+kubectl apply -f "$REPO_ROOT/k8s/minio.yaml"
+kubectl -n "$NAMESPACE" rollout status deployment/minio --timeout=180s
+"$REPO_ROOT/scripts/setup-minio.sh"
 
-kubectl get pods -n shopping-mart -o wide
-kubectl get services -n shopping-mart
-kubectl get deployments -n shopping-mart
+# 8. Map local domain
+log "[8/10] Mapping local domain"
+"$REPO_ROOT/scripts/setup-local-domain.sh" || echo "WARNING: Failed to map local domain. You may need to add it to /etc/hosts manually."
 
-# 7. Verify Istio
-echo
-echo "[7/7] Checking Istio..."
+# 9. Verify application workloads
+log "[9/10] Checking application workloads"
+kubectl get pods -n "$NAMESPACE" -o wide
+kubectl get services -n "$NAMESPACE"
+kubectl get deployments -n "$NAMESPACE"
 
+# 10. Verify Istio
+log "[10/10] Checking Istio"
 kubectl get pods -n istio-system
 kubectl get svc -n istio-system
 
@@ -118,4 +128,5 @@ echo
 echo "Cluster: $CLUSTER_NAME"
 echo "Context: kind-$CLUSTER_NAME"
 echo "Application: http://shopping-mart.local"
+echo "KrakenD: krakend-service.$NAMESPACE.svc.cluster.local:8080"
 echo

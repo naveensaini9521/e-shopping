@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Annotated, Optional
+from typing import Annotated, Optional, List
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -42,6 +42,7 @@ class ProductBase(BaseModel):
     price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     stock: int = Field(default=0, ge=0)
     category_id: Optional[int] = Field(default=None, gt=0)
+    images: List[str] = Field(default_factory=list)
 
 
 class ProductCreate(ProductBase):
@@ -57,6 +58,7 @@ class ProductUpdate(BaseModel):
     ]] = None
     stock: Optional[int] = Field(default=None, ge=0)
     category_id: Optional[int] = Field(default=None, gt=0)
+    images: Optional[List[str]] = None
 
 
 class ProductResponse(ProductBase):

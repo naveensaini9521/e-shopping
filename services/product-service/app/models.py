@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Numeric, ForeignKey, Boolean
+from sqlalchemy import Column, Integer, String, Numeric, ForeignKey, Boolean, JSON
 from sqlalchemy.orm import relationship
 
 from shared.database import Base
@@ -41,6 +41,7 @@ class Product(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(200), nullable=False, index=True)
     description = Column(String, nullable=True)
+    images = Column(JSON, default=list)
     price = Column(Numeric(12, 2), nullable=False)
     stock = Column(Integer, default=0, nullable=False)
     

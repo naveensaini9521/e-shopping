@@ -165,3 +165,16 @@ cd /var/www/shopping-mart
 # Force Kubernetes to use the new images
 kubectl -n shopping-mart rollout restart deployment/ui
 kubectl -n shopping-mart rollout restart deployment/product-service
+
+
+
+### cleanup
+# Delete all cart service pods
+kubectl -n shopping-mart delete pod -l app=cart-service
+
+# Delete all product service pods
+kubectl -n shopping-mart delete pod -l app=product-service
+
+# Delete any stuck payment and store service pods
+kubectl -n shopping-mart delete deployment payment-service --ignore-not-found
+kubectl -n shopping-mart delete deployment store-service --ignore-not-found

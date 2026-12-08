@@ -7,10 +7,20 @@ resources:
   - statefulsets/postgres.yaml
   - statefulsets/redis.yaml
   - statefulsets/kafka.yaml
-  - deployments/product-service.yaml  
+  - deployments/product-service.yaml
+  - deployments/cart-service.yaml
+  - deployments/auth-service.yaml
+  - deployments/order-service.yaml
+  - deployments/payment-service.yaml
+  - deployments/media-service.yaml
+  - deployments/notification-service.yaml 
+  - deployments/search-service.yaml
+  - statefulsets/mailhog.yaml         
+  - statefulsets/meilisearch.yaml  
   - deployments/ui.yaml
   - ingress.yaml
   - cronjobs/postgres-backup.yaml
   - cronjobs/kafka-topic-check.yaml
   - keycloak.yaml
+  - krakend
   # - deployments/keycloak.yaml

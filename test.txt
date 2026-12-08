@@ -1,0 +1,22 @@
+## MInio permission
+
+kubectl -n shopping-mart exec -it deploy/minio -- mc anonymous set download myminio/product-images
+
+
+
+##### Open MailHog in your browser:
+
+text
+kubectl -n shopping-mart port-forward svc/mailhog 8025:8025
+Then go to http://localhost:8025. You will see the email captured by the service!
+
+### minio
+kubectl -n shopping-mart port-forward svc/minio 9001:9001
+http://localhost:9001
+
+### Test it (Optional)
+You can access the Meilisearch web dashboard by port-forwarding it:
+
+bash
+kubectl -n shopping-mart port-forward svc/meilisearch 7700:7700
+Then open http://localhost:7700 in your browser and enter your MEILI_MASTER_KEY to log in!

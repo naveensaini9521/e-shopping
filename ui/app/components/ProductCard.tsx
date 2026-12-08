@@ -1,149 +1,149 @@
 // ui/app/components/ProductCard.tsx
-'use client'
+"use client";
 
-import { useState } from 'react'
-import Link from 'next/link'
-import { ShoppingCart, Edit, Trash2, Check, X, Store } from 'lucide-react'
-import { Product } from '@/lib/types'
-import { productApi } from '@/lib/api'
-import toast from 'react-hot-toast'
+import { useState } from "react";
+import { ShoppingCart, Heart, Zap } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { cartApi } from "@/lib/api";
+import { useSession } from "next-auth/react";
+import toast from "react-hot-toast";
+import type { Product } from "@/lib/types";
 
 interface ProductCardProps {
-  product: Product
-  canManage?: boolean
-  onUpdate?: () => void
+  product: Product;
+  canManage?: boolean;
+  onUpdate?: () => void;
 }
 
-export default function ProductCard({ product, canManage = false, onUpdate }: ProductCardProps) {
-  const [isAdding, setIsAdding] = useState(false)
-  const [isEditing, setIsEditing] = useState(false)
-  
-  const [editPrice, setEditPrice] = useState(product.price.toString())
-  const [editStock, setEditStock] = useState(product.stock.toString())
+export default function ProductCard({ product }: ProductCardProps) {
+  const router = useRouter();
+  const { status } = useSession();
+  const [isAdding, setIsAdding] = useState(false);
+  const [isWishlisted, setIsWishlisted] = useState(false);
 
-  const availableStock = product.stock || 0
-  const isOutOfStock = availableStock <= 0
-  const isLowStock = availableStock > 0 && availableStock <= 5
-
-  // Vendor Data (Fetched from the backend via schemas.py)
-  const storeName = product.store?.name || "Unknown Store"
-  const storeLink = product.store?.id ? `/vendors/${product.store.id}` : "#"
+  // Safely get the main image
+  const mainImage = Array.isArray(product.images) && product.images.length > 0 
+    ? product.images[0] 
+    : null;
 
   const handleAddToCart = async () => {
-    if (isOutOfStock) return toast.error('Out of stock')
-    setIsAdding(true)
-    setTimeout(() => {
-      toast.success(`${product.name} added to cart!`)
-      setIsAdding(false)
-    }, 500)
-  }
-
-  const handleDelete = async () => {
-    if (!confirm("Are you sure you want to delete this product?")) return;
-    try {
-      await productApi.deleteProduct(product.id)
-      toast.success("Product deleted")
-      if (onUpdate) onUpdate()
-    } catch (error) {
-      toast.error("Failed to delete product")
+    if (status !== "authenticated") {
+      toast.error("Please log in to continue");
+      router.push("/login?redirect=/products");
+      return;
     }
-  }
 
-  const handleSaveEdit = async () => {
+    setIsAdding(true);
     try {
-      await productApi.updateProduct(product.id, {
-        name: product.name,
-        description: product.description || "",
-        price: Number(editPrice),
-        stock: Number(editStock),
-        category_id: product.category_id || null
-      })
-      toast.success("Product updated")
-      setIsEditing(false)
-      if (onUpdate) onUpdate()
-    } catch (error) {
-      toast.error("Failed to update product")
+      await cartApi.addItem({
+        product_id: Number(product.id),
+        quantity: 1,
+      });
+      
+      toast.success(`${product.name} added to cart!`);
+    } catch (error: any) {
+      const detail = error.response?.data?.detail;
+      toast.error(typeof detail === 'string' ? detail : "Failed to add to cart");
+    } finally {
+      setIsAdding(false);
     }
-  }
+  };
+
+  const handleBuyNow = () => {
+    if (status !== "authenticated") {
+      toast.error("Please log in to continue");
+      router.push("/login?redirect=/products");
+      return;
+    }
+
+    // Safely format price for URL
+    const priceStr = Number(product.price).toFixed(2);
+
+    const query = new URLSearchParams({
+      id: product.id.toString(),
+      name: product.name,
+      price: priceStr,
+      image: mainImage || "",
+    }).toString();
+
+    router.push(`/checkout?${query}`);
+  };
+
+  const toggleWishlist = () => {
+    setIsWishlisted(!isWishlisted);
+    toast.success(isWishlisted ? "Removed from Wishlist" : "Added to Wishlist");
+  };
+
+  const isOutOfStock = product.stock <= 0;
 
   return (
-    <div className="group relative bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden hover:shadow-xl transition-all duration-300">
+    <div className="group bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden hover:shadow-xl transition-all duration-300 flex flex-col">
       
-      {canManage && !isEditing && (
-        <div className="absolute top-2 right-2 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity z-10">
-          <button onClick={() => setIsEditing(true)} className="p-2 bg-white rounded-full text-blue-600 shadow hover:bg-blue-50">
-            <Edit className="w-4 h-4" />
-          </button>
-          <button onClick={handleDelete} className="p-2 bg-white rounded-full text-red-600 shadow hover:bg-red-50">
-            <Trash2 className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      {/* Image & Wishlist Section */}
+      <div className="relative h-56 bg-gray-50 dark:bg-gray-900 flex items-center justify-center overflow-hidden">
+        {mainImage ? (
+          <img src={mainImage} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+        ) : (
+          <span className="text-6xl group-hover:scale-110 transition-transform duration-500">📦</span>
+        )}
+        
+        {/* Wishlist Button */}
+        <button 
+          onClick={toggleWishlist}
+          className="absolute top-3 right-3 p-2 bg-white/90 backdrop-blur-sm dark:bg-gray-800/90 rounded-full shadow-md text-gray-400 hover:text-red-500 transition-colors z-10"
+        >
+          <Heart className={`w-5 h-5 ${isWishlisted ? "fill-red-500 text-red-500" : ""}`} />
+        </button>
 
-      <div className="relative h-48 bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-700 dark:to-gray-800 flex items-center justify-center">
-        <span className="text-6xl transition-transform duration-500 group-hover:scale-110">
-          {product.images?.[0] || '📦'}
-        </span>
+        {/* Out of Stock Overlay */}
+        {isOutOfStock && (
+          <div className="absolute inset-0 bg-white/60 dark:bg-black/60 flex items-center justify-center backdrop-blur-sm">
+            <span className="bg-red-500 text-white px-4 py-2 rounded-full font-bold text-sm tracking-wider uppercase">
+              Out of Stock
+            </span>
+          </div>
+        )}
       </div>
 
-      <div className="p-4">
-        {/* Vendor Store Link */}
-        <div className="mb-2">
-          <Link href={storeLink} className="inline-flex items-center gap-1 text-xs font-bold text-indigo-500 hover:text-indigo-700 transition-colors">
-            <Store className="w-3 h-3" />
-            {storeName}
-          </Link>
-        </div>
-
-        <h3 className="font-semibold text-gray-800 dark:text-white line-clamp-2">
+      {/* Details Section */}
+      <div className="p-5 flex flex-col flex-grow">
+        <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 mb-1">
+          {product.category?.name || "Uncategorized"}
+        </span>
+        <h3 className="text-lg font-bold text-gray-900 dark:text-white leading-tight mb-2 line-clamp-2">
           {product.name}
         </h3>
+        <p className="text-sm text-gray-500 dark:text-gray-400 line-clamp-2 mb-4 flex-grow">
+          {product.description || "No description available."}
+        </p>
         
-        {isEditing ? (
-          <div className="mt-4 space-y-3">
-            <div>
-              <label className="text-xs text-gray-500">Price</label>
-              <input type="number" step="0.01" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} className="w-full border rounded p-1 text-sm dark:bg-gray-700 dark:text-white" />
-            </div>
-            <div>
-              <label className="text-xs text-gray-500">Stock</label>
-              <input type="number" value={editStock} onChange={(e) => setEditStock(e.target.value)} className="w-full border rounded p-1 text-sm dark:bg-gray-700 dark:text-white" />
-            </div>
-            <div className="flex gap-2">
-              <button onClick={handleSaveEdit} className="flex-1 bg-green-600 text-white py-1 rounded text-sm flex justify-center items-center gap-1"><Check className="w-3 h-3"/> Save</button>
-              <button onClick={() => setIsEditing(false)} className="flex-1 bg-gray-200 text-gray-700 py-1 rounded text-sm flex justify-center items-center gap-1"><X className="w-3 h-3"/> Cancel</button>
-            </div>
+        <div className="mt-auto">
+          <div className="flex items-baseline gap-2 mb-4">
+            {/* Safely format the price */}
+            <span className="text-2xl font-extrabold text-gray-900 dark:text-white">
+              ${Number(product.price).toFixed(2)}
+            </span>
           </div>
-        ) : (
-          <>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-indigo-600 dark:text-indigo-400">
-                ${Number(product.price ?? 0).toFixed(2)}
-              </span>
-            </div>
 
-            <div className={`mt-2 flex items-center gap-2 text-sm ${isOutOfStock ? 'text-red-500' : isLowStock ? 'text-orange-500' : 'text-green-500'}`}>
-              <span>{isOutOfStock ? '🔴' : isLowStock ? '🟠' : '🟢'}</span>
-              <span className="font-medium">
-                {isOutOfStock ? 'Out of Stock' : isLowStock ? `Only ${availableStock} left` : 'In Stock'}
-              </span>
-            </div>
-
+          {/* Action Buttons */}
+          <div className="grid grid-cols-2 gap-2">
             <button
               onClick={handleAddToCart}
               disabled={isAdding || isOutOfStock}
-              className={`w-full mt-4 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-semibold transition-all hover:scale-[1.02] disabled:opacity-50 ${
-                isOutOfStock 
-                  ? 'bg-gray-200 text-gray-500 dark:bg-gray-700 cursor-not-allowed' 
-                  : 'bg-gradient-to-r from-indigo-500 to-purple-500 text-white hover:shadow-lg'
-              }`}
+              className="flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400 font-semibold rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors disabled:opacity-50 text-sm"
             >
-              <ShoppingCart className="w-4 h-4" />
-              <span>{isAdding ? 'Adding...' : isOutOfStock ? 'Out of Stock' : 'Add to Cart'}</span>
+              <ShoppingCart className="w-4 h-4" /> Add
             </button>
-          </>
-        )}
+            <button
+              onClick={handleBuyNow}
+              disabled={isOutOfStock}
+              className="flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition-colors disabled:opacity-50 text-sm"
+            >
+              <Zap className="w-4 h-4" /> Buy Now
+            </button>
+          </div>
+        </div>
       </div>
     </div>
-  )
+  );
 }

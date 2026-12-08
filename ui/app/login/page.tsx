@@ -23,12 +23,7 @@ function LoginPageInner() {
         return;
       }
 
-      // 2. Save token to localStorage for the API proxy
-      if ((session as any)?.accessToken) {
-        localStorage.setItem('access_token', (session as any).accessToken);
-      }
-
-      // 3. Determine where to redirect
+      // 2. Determine where to redirect (localStorage is handled by Providers.tsx)
       const role = (session.user as any)?.role;
 
       // If the user was trying to access a specific page (e.g., /cart), send them there

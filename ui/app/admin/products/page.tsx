@@ -1,4 +1,4 @@
-// ui/app/admin/products/page.tsx
+// ui/app/admin/
 "use client";
 
 import { useEffect, useState } from "react";

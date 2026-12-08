@@ -33,6 +33,17 @@ spec:
                 secretKeyRef:
                   name: shopping-mart-secret
                   key: ORDER_DATABASE_URL
+
+            - name: ORDER_SERVICE_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: shopping-mart-secret
+                  key: ORDER_SERVICE_CLIENT_ID
+            - name: ORDER_SERVICE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: shopping-mart-secret
+                  key: ORDER_SERVICE_CLIENT_SECRET
           readinessProbe:
             httpGet: { path: /health, port: http }
             initialDelaySeconds: 10

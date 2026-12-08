@@ -3,68 +3,165 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import toast from "react-hot-toast";
-import { Store, ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { Eye, EyeOff, Mail, Lock, User, Store, ArrowLeft, Loader2, Check, X } from "lucide-react";
+import toast from "react-hot-toast";
 
 export default function RegisterVendorPage() {
   const router = useRouter();
-  const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({
-    firstName: "",
-    lastName: "",
+    full_name: "",
     email: "",
     password: "",
+    confirmPassword: "",
   });
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+    setError("");
+  };
+
+  const validatePassword = (password: string) => {
+    const hasMinLength = password.length >= 6;
+    const hasUpperCase = /[A-Z]/.test(password);
+    const hasNumber = /\d/.test(password);
+    return { hasMinLength, hasUpperCase, hasNumber };
+  };
+
+  const passwordValidation = validatePassword(formData.password);
+  const isPasswordValid = Object.values(passwordValidation).every(Boolean);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError("");
+
+    if (formData.password !== formData.confirmPassword) return setError("Passwords do not match");
+    if (!isPasswordValid) return setError("Please meet all password requirements");
+    if (!acceptedTerms) return setError("Please accept the terms and conditions");
+
     setLoading(true);
 
+    const nameParts = formData.full_name.trim().split(" ");
+    const firstName = nameParts[0] || "";
+    const lastName = nameParts.length > 1 ? nameParts.slice(1).join(" ") : "";
+
     try {
-      const res = await fetch("/api/register-vendor", {
+      const res = await fetch("/api/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          email: formData.email,
+          password: formData.password,
+          firstName: firstName,
+          lastName: lastName,
+          role: "retailer", // <--- VENDOR ROLE
+        }),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Registration failed");
 
       toast.success("Vendor account created! Please log in.");
-      router.push("/login?callbackUrl=/seller/store");
-    } catch (error: any) {
-      toast.error(error.message);
+      router.push("/login");
+    } catch (err: any) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-900 px-4 pt-16">
-      <div className="w-full max-w-md space-y-8 rounded-2xl bg-white p-8 shadow-xl dark:bg-gray-800">
-        <div className="text-center">
-          <Store className="mx-auto h-12 w-12 text-indigo-500" />
-          <h2 className="mt-4 text-3xl font-bold text-gray-900 dark:text-white">Become a Vendor</h2>
-          <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Register your account to start selling.</p>
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 to-gray-100 py-12 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-md w-full bg-white rounded-2xl shadow-xl p-8">
+        <div className="text-center mb-8">
+          <Link href="/" className="inline-block">
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-500 flex items-center justify-center mx-auto shadow-lg shadow-indigo-500/25 hover:shadow-indigo-500/40 transition-all hover:scale-105">
+              <Store className="w-8 h-8 text-white" />
+            </div>
+          </Link>
+          <h2 className="mt-4 text-3xl font-bold text-gray-900">Become a Vendor</h2>
+          <p className="text-gray-500 mt-2">Create a merchant account to start selling</p>
         </div>
 
-        <form className="mt-8 space-y-4" onSubmit={handleSubmit}>
-          <div className="grid grid-cols-2 gap-4">
-            <input type="text" placeholder="First Name" required value={formData.firstName} onChange={(e) => setFormData({ ...formData, firstName: e.target.value })} className="rounded-lg border p-2 w-full dark:bg-gray-700 dark:text-white" />
-            <input type="text" placeholder="Last Name" required value={formData.lastName} onChange={(e) => setFormData({ ...formData, lastName: e.target.value })} className="rounded-lg border p-2 w-full dark:bg-gray-700 dark:text-white" />
+        {error && (
+          <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-600 rounded-xl text-sm flex items-center gap-2">
+            <span>⚠️</span> {error}
           </div>
-          <input type="email" placeholder="Email Address" required value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="rounded-lg border p-2 w-full dark:bg-gray-700 dark:text-white" />
-          <input type="password" placeholder="Password" required value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} className="rounded-lg border p-2 w-full dark:bg-gray-700 dark:text-white" />
+        )}
 
-          <button type="submit" disabled={loading} className="w-full rounded-lg bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-700 disabled:opacity-50">
-            {loading ? "Registering..." : "Register as Vendor"}
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Full Name <span className="text-red-500">*</span></label>
+            <div className="relative">
+              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <input type="text" name="full_name" value={formData.full_name} onChange={handleChange} required className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all" placeholder="John Doe" />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Business Email <span className="text-red-500">*</span></label>
+            <div className="relative">
+              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <input type="email" name="email" value={formData.email} onChange={handleChange} required className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all" placeholder="vendor@business.com" />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Password <span className="text-red-500">*</span></label>
+            <div className="relative">
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <input type={showPassword ? "text" : "password"} name="password" value={formData.password} onChange={handleChange} required className="w-full pl-10 pr-12 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all" placeholder="••••••••" />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              </button>
+            </div>
+
+            <div className="mt-2 space-y-1">
+              <div className={`flex items-center gap-2 text-sm ${passwordValidation.hasMinLength ? "text-green-600" : "text-gray-400"}`}>
+                {passwordValidation.hasMinLength ? <Check className="w-4 h-4" /> : <X className="w-4 h-4" />} At least 6 characters
+              </div>
+              <div className={`flex items-center gap-2 text-sm ${passwordValidation.hasUpperCase ? "text-green-600" : "text-gray-400"}`}>
+                {passwordValidation.hasUpperCase ? <Check className="w-4 h-4" /> : <X className="w-4 h-4" />} At least one uppercase letter
+              </div>
+              <div className={`flex items-center gap-2 text-sm ${passwordValidation.hasNumber ? "text-green-600" : "text-gray-400"}`}>
+                {passwordValidation.hasNumber ? <Check className="w-4 h-4" /> : <X className="w-4 h-4" />} At least one number
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Confirm Password <span className="text-red-500">*</span></label>
+            <div className="relative">
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <input type={showPassword ? "text" : "password"} name="confirmPassword" value={formData.confirmPassword} onChange={handleChange} required className="w-full pl-10 pr-12 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all" placeholder="••••••••" />
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2">
+            <input type="checkbox" checked={acceptedTerms} onChange={e => setAcceptedTerms(e.target.checked)} className="mt-1 w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
+            <label className="text-sm text-gray-600">
+              I agree to the <Link href="/terms" className="text-indigo-600 hover:text-indigo-700">Vendor Terms</Link> and <Link href="/privacy" className="text-indigo-600 hover:text-indigo-700">Privacy Policy</Link>
+            </label>
+          </div>
+
+          <button type="submit" disabled={loading || !isPasswordValid} className="w-full py-3 bg-gradient-to-r from-indigo-500 to-purple-500 text-white rounded-xl font-semibold hover:shadow-lg hover:shadow-indigo-500/25 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+            {loading ? <><Loader2 className="w-5 h-5 animate-spin" /> Registering...</> : "Register as Vendor"}
           </button>
         </form>
 
-        <p className="text-center text-sm text-gray-600 dark:text-gray-400">
-          Already have an account? <Link href="/login" className="text-indigo-600 hover:underline">Log in</Link>
+        <p className="text-center text-sm text-gray-500 mt-6">
+          Already have a vendor account? <Link href="/login" className="text-indigo-600 hover:text-indigo-700 font-medium">Sign in</Link>
         </p>
+        <div className="mt-4 text-center">
+          <Link href="/" className="text-sm text-gray-400 hover:text-gray-600 inline-flex items-center gap-1">
+            <ArrowLeft className="w-4 h-4" /> Back to Home
+          </Link>
+        </div>
       </div>
     </div>
   );

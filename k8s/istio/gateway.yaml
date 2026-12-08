@@ -13,7 +13,7 @@ spec:
         name: http
         protocol: HTTP
       hosts:
-        - shopping-mart.local
+        - "*"
 ---
 apiVersion: networking.istio.io/v1
 kind: VirtualService
@@ -22,18 +22,18 @@ metadata:
   namespace: shopping-mart
 spec:
   hosts:
-    - shopping-mart.local
+    - "*"
+    # - shopping-mart.local
   gateways:
     - shopping-mart-gateway
   http:
-    # Keycloak: OIDC endpoints, theme resources, admin console and admin REST API.
-    # The app also serves its own /admin pages, so only Keycloak's specific
-    # /admin subpaths are routed here; the rest of /admin falls through to the UI.
+    # 1. Keycloak
     - match:
         - uri:
             prefix: /realms
         - uri:
             prefix: /resources
+
         - uri:
             prefix: /admin/realms
         - uri:
@@ -48,7 +48,45 @@ spec:
             port:
               number: 8080
 
-    # NextAuth - handled by Next.js UI
+      headers:
+        request:
+          set:
+            Host: "shopping-mart.local"
+            X-Forwarded-Proto: "http"
+    
+    # 2. MinIO Images
+    - match:
+        - uri:
+            prefix: /images/
+      rewrite:
+        uri: /
+      route:
+        - destination:
+            host: minio.shopping-mart.svc.cluster.local
+            port:
+              number: 9000
+              
+    - match:
+        - uri:
+            prefix: /images
+      rewrite:
+        uri: /
+      route:
+        - destination:
+            host: minio.shopping-mart.svc.cluster.local
+            port:
+              number: 9000
+
+    - match:
+        - uri:
+            prefix: /api/media
+      route:
+        - destination:
+            host: media-service.shopping-mart.svc.cluster.local
+            port:
+              number: 5007
+
+    # 3. NextAuth stays on Next.js
     - match:
         - uri:
             prefix: /api/auth
@@ -58,7 +96,21 @@ spec:
             port:
               number: 80
 
-    # Cart API
+    # 4. Product, category and store APIs -> KrakenD
+    - match:
+        - uri:
+            prefix: /api/products
+        - uri:
+            prefix: /api/categories
+        - uri:
+            prefix: /api/stores
+      route:
+        - destination:
+            host: krakend-service.shopping-mart.svc.cluster.local
+            port:
+              number: 8080
+
+    # 5. Cart
     - match:
         - uri:
             prefix: /api/cart
@@ -68,7 +120,7 @@ spec:
             port:
               number: 5001
 
-    # Orders API
+    # 6. Orders
     - match:
         - uri:
             prefix: /api/orders
@@ -78,7 +130,7 @@ spec:
             port:
               number: 5002
 
-    # Payments API
+    # 7. Payments
     - match:
         - uri:
             prefix: /api/payments
@@ -88,37 +140,17 @@ spec:
             port:
               number: 5003
 
-    # Store API
-    - match:
-        - uri:
-            prefix: /api/store
-      route:
-        - destination:
-            host: store-service.shopping-mart.svc.cluster.local
-            port:
-              number: 5005
+    # # Legacy store API 
+    # - match:
+    #     - uri:
+    #         prefix: /api/store
+    #   route:
+    #     - destination:
+    #         host: store-service.shopping-mart.svc.cluster.local
+    #         port:
+    #           number: 5005
 
-    # Products API
-    - match:
-        - uri:
-            prefix: /api/products
-      route:
-        - destination:
-            host: product-service.shopping-mart.svc.cluster.local
-            port:
-              number: 5006
-
-    # Categories API (same product service)
-    - match:
-        - uri:
-            prefix: /api/categories
-      route:
-        - destination:
-            host: product-service.shopping-mart.svc.cluster.local
-            port:
-              number: 5006
-
-    # Frontend - catch all
+    # 8. Next.js frontend
     - match:
         - uri:
             prefix: /

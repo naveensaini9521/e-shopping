@@ -226,11 +226,7 @@ async def get_product(
     return response
 
 
-@router.post(
-    "/",
-    response_model=schemas.ProductResponse,
-    status_code=status.HTTP_201_CREATED
-)
+@router.post("/", response_model=schemas.ProductResponse, status_code=status.HTTP_201_CREATED)
 async def create_product(
     product: schemas.ProductCreate,
     user=Depends(require_roles("admin", "retailer")),
@@ -244,10 +240,7 @@ async def create_product(
         result = await db.execute(select(models.Store).where(models.Store.owner_id == user["sub"]))
         store = result.scalar_one_or_none()
         if not store:
-            raise HTTPException(
-                status_code=400, 
-                detail="You must create a store before adding products."
-            )
+            raise HTTPException(status_code=400, detail="You must create a store before adding products.")
         store_id = store.id
 
     db_product = models.Product(
@@ -265,7 +258,16 @@ async def create_product(
 
     db_product = await get_product_or_404(db, db_product.id)
     await invalidate_product_cache(redis_client)
-    await product_event(db_product, "product_create")
+    
+    # Await the async event publish
+    await send_event("product_create", {
+        "id": db_product.id,
+        "name": db_product.name,
+        "price": str(db_product.price),
+        "stock": db_product.stock,
+        "retailer_id": db_product.retailer_id
+    })
+    
     return db_product
 
 
@@ -362,3 +364,30 @@ async def delete_product(
         logger.exception("Failed to publish product_delete event")
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch("/{product_id}/reduce-stock/")
+async def reduce_stock(
+    product_id: int,
+    quantity: int,
+    user=Depends(require_roles("admin", "retailer", "user")), # Order Service calls this
+    db: AsyncSession = Depends(get_db),
+    redis_client: Redis = Depends(get_redis)
+):
+    result = await db.execute(select(models.Product).where(models.Product.id == product_id))
+    product = result.scalar_one_or_none()
+    
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    
+    new_stock = product.stock - quantity
+    if new_stock < 0:
+        raise HTTPException(status_code=400, detail="Not enough stock")
+    
+    product.stock = new_stock
+    await db.commit()
+    await db.refresh(product)
+    
+    await invalidate_product_cache(redis_client)
+
+    return {"id": product.id, "new_stock": product.stock}

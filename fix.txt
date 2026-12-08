@@ -1,0 +1,24 @@
+##fix the istio route
+
+kubectl patch virtualservice shopping-mart-routes \
+  -n shopping-mart \
+  --type=json \
+  -p='[
+    {
+      "op": "replace",
+      "path": "/spec/http/1/route/0/destination/host",
+      "value": "ui.shopping-mart.svc.cluster.local"
+    },
+    {
+      "op": "replace",
+      "path": "/spec/http/1/route/0/destination/port/number",
+      "value": 80
+    }
+  ]'
+
+kubectl get virtualservice shopping-mart-routes \
+  -n shopping-mart -o yaml
+
+curl -i http://shopping-mart.local/api/auth/providers
+
+curl -i http://shopping-mart.local/api/auth/session

@@ -1,0 +1,58 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: krakend
+  namespace: shopping-mart
+  labels:
+    app: krakend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: krakend
+  template:
+    metadata:
+      labels:
+        app: krakend
+    spec:
+      containers:
+        - name: krakend
+          image: krakend:3.0.6
+          imagePullPolicy: IfNotPresent
+          args:
+            - run
+            - -c
+            - /etc/krakend/krakend.json
+            - -p
+            - "8080"
+          ports:
+            - name: http
+              containerPort: 8080
+          volumeMounts:
+            - name: krakend-config
+              mountPath: /etc/krakend
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /__health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /__health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: krakend-config
+          configMap:
+            name: krakend-config

@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-service
+  namespace: shopping-mart
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: media-service
+  template:
+    metadata:
+      labels:
+        app: media-service
+    spec:
+      containers:
+        - name: media-service
+          image: shopping-mart/media-service:dev
+          ports:
+            - containerPort: 5007
+          env:
+            - name: MINIO_ENDPOINT
+              value: "minio:9000"
+            - name: MINIO_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: shopping-mart-secret
+                  key: MINIO_ACCESS_KEY
+            - name: MINIO_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: shopping-mart-secret
+                  key: MINIO_SECRET_KEY
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media-service
+  namespace: shopping-mart
+spec:
+  selector:
+    app: media-service
+  ports:
+    - port: 5007
+      targetPort: 5007
