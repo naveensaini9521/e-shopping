@@ -1,12 +1,25 @@
 # ui/Dockerfile
-FROM node:20-alpine
+
+FROM --platform=$BUILDPLATFORM node:20-alpine
 WORKDIR /app
+
 COPY package.json package-lock.json ./
 COPY tsconfig.json ./
+COPY next.config.js ./
+COPY postcss.config.mjs ./
+COPY tailwind.config.js ./ 
 
 RUN npm ci
-COPY . .
 
+COPY app ./app
+COPY lib ./lib
+COPY types ./types
+COPY styles ./styles
+COPY public ./public
+COPY next.config.js ./ 
+# If you have a hooks folder, add: COPY hooks ./hooks
+
+# 4. Define build arguments
 ARG NEXT_PUBLIC_AUTH_SERVICE=
 ARG NEXT_PUBLIC_CART_SERVICE=
 ARG NEXT_PUBLIC_ORDER_SERVICE=
@@ -17,6 +30,7 @@ ARG NEXT_PUBLIC_MEDIA_SERVICE=
 ARG NEXT_PUBLIC_SEARCH_SERVICE=
 ARG NEXT_PUBLIC_NOTIFICATION_SERVICE=
 
+# 5. Set Environment Variables
 ENV NEXT_TELEMETRY_DISABLED=1 \
     NEXT_PUBLIC_AUTH_SERVICE=$NEXT_PUBLIC_AUTH_SERVICE \
     NEXT_PUBLIC_CART_SERVICE=$NEXT_PUBLIC_CART_SERVICE \
@@ -28,6 +42,8 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
     NEXT_PUBLIC_SEARCH_SERVICE=$NEXT_PUBLIC_SEARCH_SERVICE \
     NEXT_PUBLIC_NOTIFICATION_SERVICE=$NEXT_PUBLIC_NOTIFICATION_SERVICE
 
+# 6. Build the app
 RUN npm run build
+
 EXPOSE 3000
 CMD ["npm", "start"]
