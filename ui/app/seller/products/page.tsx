@@ -1,3 +1,4 @@
+// ui/app/seller/products/page.tsx
 "use client";
 
 import { useEffect, useState, useRef } from "react";
@@ -63,14 +64,18 @@ export default function SellerProductsPage() {
     formData.append("file", file);
 
     try {
-      const res = await fetch("/api/upload", { method: "POST", body: formData });
+      // ✅ CRITICAL FIX: Use the proxy path to route to the Media Service
+      const res = await fetch("/api/services?service=media&path=/api/media/upload", { 
+        method: "POST", 
+        body: formData 
+      });
       const data = await res.json();
       
       if (data.url) {
         setNewProduct((prev) => ({ ...prev, images: [...prev.images, data.url] }));
         toast.success("Image uploaded!");
       } else {
-        toast.error(data.error || "Upload failed");
+        toast.error(data.detail || data.error || "Upload failed");
       }
     } catch (error) {
       toast.error("Error uploading image");
