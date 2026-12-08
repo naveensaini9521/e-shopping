@@ -14,7 +14,7 @@ minio_client = Minio(
     secure=False
 )
 
-BUCKET_NAME = "products"
+BUCKET_NAME = "product-images"
 
 @router.post("/upload")
 async def upload_image(file: UploadFile = File(...)):
