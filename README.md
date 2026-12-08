@@ -1,37 +1,48 @@
 # 🛒 Shopping Mart - Microservices E-Commerce
 
-A production-grade, cloud-native e-commerce platform built with **Next.js, FastAPI, Istio, Keycloak, Kafka, Redis, and MinIO**.
+A production-grade, cloud-native e-commerce platform built with **Next.js, FastAPI, Istio, KrakenD, Keycloak, Kafka, Redis, and MinIO**.
 
 ## 📋 Prerequisites
 
-- Docker
-- Kind
-- kubectl
-- istioctl
-- `shopping-mart.local` resolving to your cluster (for local setups, usually `127.0.0.1 shopping-mart.local` in `/etc/hosts`)
+- Docker, running (8 GB RAM or more recommended)
+- Kind and kubectl
+- `curl`, `jq`, `base64`, and the MinIO Client (`mc`)
+- Istio 1.32.0 for your OS and CPU, extracted to `./istio-1.32.0/` (or set `ISTIO_HOME`)
+- Application source in `/var/www/shopping-mart` (or set `APP_ROOT`)
+- Free host ports 80, 443, 8080, and 9000
 
 ## 🚀 Starting the Application
 
-To start the entire environment from scratch, run:
+Run these from the repository root:
 
 ```bash
+# 1. Make sure all scripts are executable
+chmod +x scripts/*.sh
+
+# 2. Run the main setup script
 ./scripts/setup.sh
+
+# 3. Only if the domain was not mapped automatically
 ./scripts/setup-local-domain.sh
 ```
 
-This script will automatically:
+`setup.sh` will automatically:
 
-1. Create the Kind Kubernetes cluster.
-2. Build and load all Docker images (services and UI).
-3. Install Istio and configure the Gateway.
-4. Deploy all Kubernetes manifests (Deployments, Services, StatefulSets).
-5. Create the MinIO bucket (`products`) and make it public.
-6. Set up Keycloak (realm, clients, roles, mappers).
-7. Start the UI at `http://shopping-mart.local`.
+1. Create the Kind cluster, or reuse it.
+2. Build and load the service and UI images (AMD64 and ARM64, including Apple Silicon).
+3. Load the KrakenD image.
+4. Install Istio, configure the ingress gateway, and install the Keycloak operator.
+5. Deploy the Kubernetes manifests and the KrakenD API gateway.
+6. Create the public MinIO bucket `product-images`.
+7. Map `shopping-mart.local` in `/etc/hosts` (may prompt for sudo).
+8. Set up Keycloak (realm, clients, roles, mapper) and save the client secrets.
+9. Restart the UI, Order Service, and Auth Service.
+
+The domain points to `127.0.0.1` on macOS and Docker Desktop, and to the Kind node IP on native Linux.
 
 ## 🔑 Keycloak Setup
 
-`setup.sh` automatically creates the following resources in the `shopping-mart` realm.
+`setup.sh` creates the following in the `shopping-mart` realm.
 
 ### Clients
 
@@ -49,18 +60,26 @@ This script will automatically:
 
 ### Manual Setup
 
-Follow these steps only if you need to configure Keycloak by hand, for example if automatic setup fails after recreating the cluster.
+Follow these steps only if automatic setup fails.
 
-1. Open `http://shopping-mart.local/admin/master/console/`.
+1. Open `http://shopping-mart.local/admin/master/console/`. The login is in the `keycloak-initial-admin` secret in the `shopping-mart` namespace.
 2. Create a realm named `shopping-mart`.
 3. Create the roles `admin`, `retailer`, and `user`.
-4. Create the three clients listed above, with **Client authentication** turned ON for each.
-5. Enable **Service accounts roles** for `shopping-admin` and `order-service-client`.
-6. Assign service account roles:
-   - `shopping-admin`: `manage-users`, `view-users`, `view-realm` (from the `realm-management` client)
+4. Create the three clients above. Turn **Client authentication** ON for each.
+5. For `shopping-ui`, set the redirect URI to `http://shopping-mart.local/*` and the web origin to `http://shopping-mart.local`.
+6. Enable **Service accounts roles** for `shopping-admin` and `order-service-client`.
+7. Assign service account roles:
+   - `shopping-admin`: `manage-users`, `view-users`, `view-realm` (from `realm-management`)
    - `order-service-client`: `user`
-7. Add a **User Realm Role** mapper to `shopping-ui` with the claim name `realm_access.roles`.
-8. Copy the client secrets into `k8s/secret.yaml`.
+8. Add a **User Realm Role** mapper to `shopping-ui` with the claim name `realm_access.roles`.
+9. Copy the client secrets into the `shopping-mart-secret` Kubernetes secret, using these keys:
+   - `KEYCLOAK_CLIENT_SECRET` (`shopping-ui`)
+   - `KEYCLOAK_ADMIN_CLIENT_SECRET` (`shopping-admin`)
+   - `ORDER_SERVICE_CLIENT_SECRET` (`order-service-client`)
+10. Restart the services:
+    ```bash
+    kubectl -n shopping-mart rollout restart deployment/ui deployment/order-service deployment/auth-service
+    ```
 
 > **Note:** Do not commit real client secrets to version control.
 
@@ -70,6 +89,7 @@ Follow these steps only if you need to configure Keycloak by hand, for example i
 |---|---|
 | Frontend | Next.js 14 (App Router) |
 | Backend | Python 3.12, FastAPI, SQLAlchemy (async) |
+| API Gateway | KrakenD |
 | Service Mesh | Istio |
 | Identity | Keycloak |
 | Storage | MinIO (S3-compatible) |
@@ -85,3 +105,9 @@ Follow these steps only if you need to configure Keycloak by hand, for example i
 | Keycloak Admin Console | `http://shopping-mart.local/admin/master/console/` |
 | MinIO Console | `http://localhost:9001` (requires port-forwarding) |
 | Products API | `http://shopping-mart.local/api/products` |
+
+To open the MinIO Console:
+
+```bash
+kubectl -n shopping-mart port-forward svc/minio 9001:9001
+```
