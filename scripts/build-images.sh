@@ -6,7 +6,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_ROOT="${APP_ROOT:-/var/www/shopping-mart}"
+APP_ROOT="${APP_ROOT:-$REPO_ROOT}"
 UI_ROOT="${UI_ROOT:-$APP_ROOT/ui}"
 CLUSTER_NAME="${CLUSTER_NAME:-shopping-mart}"
 TAG="${TAG:-dev}"
