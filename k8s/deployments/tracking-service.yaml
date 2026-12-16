@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tracking-service
+  namespace: shopping-mart
+  labels:
+    app: tracking-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tracking-service
+  template:
+    metadata:
+      labels:
+        app: tracking-service
+    spec:
+      containers:
+        - name: tracking-service
+          image: shopping-mart/tracking-service:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 5010
+          
+          # Load all variables from ConfigMap and Secret
+          envFrom:
+            - configMapRef:
+                name: shopping-mart-config
+            - secretRef:
+                name: shopping-mart-secret
+          
+          # Override specific variables for this service
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: shopping-mart-secret
+                  key: TRACKING_DATABASE_URL
+            
+            # Keycloak configuration for JWT validation
+            - name: KEYCLOAK_ISSUER
+              value: "http://shopping-mart.local/realms/shopping-mart"
+            - name: KEYCLOAK_JWKS_URL
+              value: "http://keycloak-service.shopping-mart.svc.cluster.local:8080/realms/shopping-mart/protocol/openid-connect/certs"
+            
+            # Kafka configuration for listening to order events
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: "kafka:9092"
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tracking-service
+  namespace: shopping-mart
+  labels:
+    app: tracking-service
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 5010
+      targetPort: http
+  selector:
+    app: tracking-service
