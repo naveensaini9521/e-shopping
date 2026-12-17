@@ -1,6 +1,6 @@
-from sqlalchemy import Column, Integer, String, Numeric, ForeignKey, Boolean, JSON
+from sqlalchemy import Column, Integer, String, Numeric, ForeignKey, Boolean, JSON, DateTime, Text
 from sqlalchemy.orm import relationship
-
+from sqlalchemy.sql import func
 from shared.database import Base
 
 
@@ -54,3 +54,12 @@ class Product(Base):
     
     # Keep retailer_id for quick lookup, but store_id is now the source of truth
     retailer_id = Column(String(255), nullable=False, index=True)
+    
+class Review(Base):
+    __tablename__ = "reviews"
+    id = Column(Integer, primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"))
+    user_id = Column(String(255), nullable=False)
+    rating = Column(Integer, nullable=False) # 1-5
+    comment = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
