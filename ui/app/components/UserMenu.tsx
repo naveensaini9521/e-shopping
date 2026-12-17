@@ -26,7 +26,7 @@ const menuLinks = {
     { label: "Manage Retailers", href: "/admin/retailers", icon: Package },
     { label: "Manage Products", href: "/admin/products", icon: Package },
     { label: "Manage Orders", href: "/admin/orders", icon: Package },
-    { label: "Settings", href: "/settings", icon: Settings },
+    { label: "Settings", href: "/admin/settings", icon: Settings },
   ],
 
   retailer: [
