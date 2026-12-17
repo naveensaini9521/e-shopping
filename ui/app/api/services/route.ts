@@ -11,6 +11,7 @@ const services = {
   product: process.env.PRODUCT_SERVICE_URL || "http://krakend-service:8080",
   media: process.env.MEDIA_SERVICE_URL || "http://media-service:5007",
   search: process.env.SEARCH_SERVICE_URL || "http://search-service:5009",
+  tracking: process.env.TRACKING_SERVICE_URL || "http://tracking-service:5010",
 } as const;
 
 type ServiceName = keyof typeof services;
@@ -23,7 +24,6 @@ async function proxyRequest(request: NextRequest) {
   if (!service || !path) {
     return NextResponse.json({ error: "Missing service or path" }, { status: 400 });
   }
-
   if (!Object.prototype.hasOwnProperty.call(services, service)) {
     return NextResponse.json({ error: `Unknown service: ${service}` }, { status: 400 });
   }
@@ -31,26 +31,42 @@ async function proxyRequest(request: NextRequest) {
   const serviceName = service as ServiceName;
   const method = request.method;
   const base = services[serviceName];
+  const normalizedPath = path.split("?")[0].replace(/\/+$/, "");
+
+  const isPublicRead =
+    method === "GET" &&
+    serviceName === "product" &&
+    (
+      normalizedPath === "/api/products" ||
+      normalizedPath === "/api/categories" ||
+      normalizedPath.startsWith("/api/reviews")
+    );
 
   const reqAuthHeader = request.headers.get("authorization");
   const headerToken = reqAuthHeader?.match(/^Bearer\s+(.+)$/i)?.[1];
+
   let cookieToken: string | undefined;
   if (!headerToken) {
     try {
-      const sessionToken = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
-      if (typeof sessionToken?.accessToken === "string") cookieToken = sessionToken.accessToken;
-    } catch (error) { console.error(error); }
+      const sessionToken = await getToken({
+        req: request,
+        secret: process.env.NEXTAUTH_SECRET,
+      });
+      if (typeof sessionToken?.accessToken === "string") {
+        cookieToken = sessionToken.accessToken;
+      }
+    } catch (error) {
+      console.error(error);
+    }
   }
   const accessToken = headerToken || cookieToken;
 
-  if (!accessToken) {
+  if (!accessToken && !isPublicRead) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {
     const upstreamUrl = new URL(path, base);
-
-    // Forward query params
     for (const [key, value] of searchParams.entries()) {
       if (key !== "service" && key !== "path") {
         upstreamUrl.searchParams.append(key, value);
@@ -62,15 +78,11 @@ async function proxyRequest(request: NextRequest) {
     if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
 
     const contentType = request.headers.get("content-type");
+    let body: any = undefined;
 
-    let body: BodyInit | undefined = undefined;
-
-    if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    if (["POST", "PUT", "PATCH"].includes(method)) {
       if (contentType?.includes("multipart/form-data")) {
-        // @ts-ignore 
-        body = request.body;
-
-        headers.set("Content-Type", contentType);
+        body = await request.formData();
       } else {
         body = await request.text();
         if (contentType) headers.set("Content-Type", contentType);
@@ -82,8 +94,6 @@ async function proxyRequest(request: NextRequest) {
       headers,
       body,
       cache: "no-store",
-      // @ts-ignore - Required for streaming
-      duplex: 'half',
     });
 
     const responseBody = await response.text();
@@ -94,11 +104,16 @@ async function proxyRequest(request: NextRequest) {
         "Cache-Control": "no-store",
       },
     });
-
   } catch (error) {
     console.error(`Proxy Error (${serviceName}${path}):`, error);
     return NextResponse.json({ error: "Service unavailable" }, { status: 503 });
   }
 }
 
-export { proxyRequest as GET, proxyRequest as POST, proxyRequest as PUT, proxyRequest as PATCH, proxyRequest as DELETE };
+export {
+  proxyRequest as GET,
+  proxyRequest as POST,
+  proxyRequest as PUT,
+  proxyRequest as PATCH,
+  proxyRequest as DELETE,
+};
