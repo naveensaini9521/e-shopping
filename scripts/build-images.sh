@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build Shopping Mart application images and load them into Kind.
-# Supports ARM64 (Apple Silicon) and AMD64 (Intel/AMD).
-# KrakenD is handled separately by scripts/load-krakend.sh.
+# Cleans up old shopping-mart images and build cache before building to
+# avoid consuming disk space on repeated runs.
 
 set -euo pipefail
 
@@ -15,22 +15,41 @@ TAG="${TAG:-dev}"
 DOCKER_ARCH="$(docker info --format '{{.Architecture}}')"
 
 case "$DOCKER_ARCH" in
-    x86_64|amd64)
-        TARGET_ARCH="amd64"
-        ;;
-    aarch64|arm64)
-        TARGET_ARCH="arm64"
-        ;;
-    *)
-        echo "Unsupported Docker architecture: $DOCKER_ARCH" >&2
-        exit 1
-        ;;
+    x86_64|amd64) TARGET_ARCH="amd64" ;;
+    aarch64|arm64) TARGET_ARCH="arm64" ;;
+    *) echo "Unsupported Docker architecture: $DOCKER_ARCH" >&2; exit 1 ;;
 esac
 
 TARGET_PLATFORM="${TARGET_PLATFORM:-linux/$TARGET_ARCH}"
-
 echo "Detected Docker architecture: $DOCKER_ARCH"
 echo "Building images for: $TARGET_PLATFORM"
+
+# ==============================================================================
+# Pre-build cleanup: remove previous shopping-mart images and build cache
+# ==============================================================================
+echo
+echo "Cleaning up previous shopping-mart images and build cache..."
+
+# Remove previous shopping-mart/*:dev images so they don't linger
+OLD_IMAGES="$(docker images --format '{{.Repository}}:{{.Tag}}' \
+  | grep "^shopping-mart/" || true)"
+
+if [ -n "$OLD_IMAGES" ]; then
+  echo "Removing old shopping-mart images:"
+  echo "$OLD_IMAGES" | sed 's/^/  - /'
+  echo "$OLD_IMAGES" | xargs -r docker rmi -f || true
+else
+  echo "No previous shopping-mart images to remove."
+fi
+
+# Remove dangling images (untagged layers left by previous builds)
+docker image prune -f >/dev/null || true
+
+# Remove unused build cache (frees GBs over time)
+docker builder prune -f >/dev/null || true
+
+echo "Pre-build cleanup complete."
+echo
 
 mkdir -p /tmp/opencode
 
@@ -46,6 +65,7 @@ SERVICES=(
     media-service
     notification-service
     search-service
+    tracking-service
 )
 
 mkdir -p "$STAGE/reqs" "$STAGE/services" "$STAGE/ui"
@@ -130,10 +150,12 @@ docker build \
     --build-arg NEXT_PUBLIC_MEDIA_SERVICE= \
     --build-arg NEXT_PUBLIC_SEARCH_SERVICE= \
     --build-arg NEXT_PUBLIC_NOTIFICATION_SERVICE= \
+    --build-arg NEXT_PUBLIC_TRACKING_SERVICE= \
     "$STAGE/ui"
 
-# Prepare application images for Kind.
-# KrakenD is intentionally excluded.
+# ==============================================================================
+# Prepare application images for Kind
+# ==============================================================================
 IMAGES=("shopping-mart/python-base:$TAG")
 
 for service in "${SERVICES[@]}"; do
