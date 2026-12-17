@@ -370,7 +370,7 @@ async def delete_product(
 async def reduce_stock(
     product_id: int,
     quantity: int,
-    user=Depends(require_roles("admin", "retailer", "user")), # Order Service calls this
+    user=Depends(require_roles("admin", "retailer", "user")),
     db: AsyncSession = Depends(get_db),
     redis_client: Redis = Depends(get_redis)
 ):
@@ -387,7 +387,29 @@ async def reduce_stock(
     product.stock = new_stock
     await db.commit()
     await db.refresh(product)
-    
     await invalidate_product_cache(redis_client)
 
+    # Stock Alert Logic
+    if product.stock < 5:
+        await send_event("low_stock_alert", {
+            "product_id": product.id,
+            "name": product.name,
+            "remaining_stock": product.stock,
+            "retailer_id": product.retailer_id
+        })
+
     return {"id": product.id, "new_stock": product.stock}
+
+@router.get("/{store_id}/products", response_model=list[schemas.ProductResponse])
+async def get_store_products(
+    store_id: int,
+    user=Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db)
+):
+    result = await db.execute(
+        select(models.Product)
+        .options(selectinload(models.Product.category))
+        .where(models.Product.store_id == store_id)
+        .order_by(models.Product.id.desc())
+    )
+    return result.scalars().all()
