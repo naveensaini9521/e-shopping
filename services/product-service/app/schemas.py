@@ -2,6 +2,7 @@ from decimal import Decimal
 from typing import Annotated, Optional, List
 
 from pydantic import BaseModel, ConfigDict, Field
+from datetime import datetime
 
 
 class CategoryBase(BaseModel):
@@ -68,3 +69,16 @@ class ProductResponse(ProductBase):
     category: Optional[CategoryResponse] = None
 
     model_config = ConfigDict(from_attributes=True)
+    
+class ReviewCreate(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: Optional[str] = None
+
+class ReviewResponse(ReviewCreate):
+    id: int
+    product_id: int
+    user_id: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
