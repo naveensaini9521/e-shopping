@@ -148,8 +148,13 @@ echo "Restarting UI and Order Service to pick up new Keycloak secrets..."
 kubectl -n "$NAMESPACE" rollout restart deployment/ui
 kubectl -n "$NAMESPACE" rollout restart deployment/order-service
 
-# kubectl -n "$NAMESPACE" rollout status deployment/ui --timeout=240s
-# kubectl -n "$NAMESPACE" rollout status deployment/order-service --timeout=240s
+# Best effort: don't fail the whole script if the UI is still rolling out
+if ! kubectl -n "$NAMESPACE" rollout status deployment/ui --timeout=120s; then
+  echo "WARNING: UI rollout incomplete after 120s." >&2
+fi
+if ! kubectl -n "$NAMESPACE" rollout status deployment/order-service --timeout=120s; then
+  echo "WARNING: order-service rollout incomplete after 120s." >&2
+fi
 
 echo "Services restarted."
 
