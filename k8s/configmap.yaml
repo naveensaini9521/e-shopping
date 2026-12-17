@@ -7,10 +7,19 @@ data:
   REDIS_HOST: "redis"
   REDIS_PORT: "6379"
   KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
-  STORE_SERVICE_URL: "http://store-service:5005"
+  
+  CART_SERVICE_URL: "http://cart-service:5001"
   ORDER_SERVICE_URL: "http://order-service:5002"
+  PAYMENT_SERVICE_URL: "http://payment-service:5003"
+  AUTH_SERVICE_URL: "http://auth-service:5004"
+  STORE_SERVICE_URL: "http://store-service:5005"
   PRODUCT_SERVICE_URL: "http://product-service:5006"
-  FRONTEND_URL: "http://shopping-mart.local"  # Fixed
+  MEDIA_SERVICE_URL: "http://media-service:5007"
+  NOTIFICATION_SERVICE_URL: "http://notification-service:5008"
+  SEARCH_SERVICE_URL: "http://search-service:5009"
+  TRACKING_SERVICE_URL: "http://tracking-service:5010"
+
+  FRONTEND_URL: "http://shopping-mart.local"  
   CART_CACHE_TTL: "1800"
   ORDER_CACHE_TTL: "3600"
   PAYMENT_CACHE_TTL: "3600"
@@ -28,4 +37,5 @@ data:
     CREATE DATABASE order_db   OWNER admin;
     CREATE DATABASE payment_db OWNER admin;
     CREATE DATABASE store_db   OWNER admin;
+    CREATE DATABASE tracking_db OWNER admin;  
     CREATE DATABASE keycloak OWNER admin;
