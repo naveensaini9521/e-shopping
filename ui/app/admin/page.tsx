@@ -1,98 +1,76 @@
+// ui/app/admin/page.tsx
 "use client";
 
-import { useState, useEffect } from "react";
-import { storeApi } from "@/lib/api";
-import { Product } from "@/lib/types";
-import toast from "react-hot-toast";
+import { useEffect, useState } from "react";
+import { Users, Store, Package, ShoppingCart, Loader2 } from "lucide-react";
+import Link from "next/link";
+import { productApi, orderApi } from "@/lib/api";
 
-export default function AdminPage() {
-  const [products, setProducts] = useState<Product[]>([]);
+export default function AdminDashboard() {
+  const [stats, setStats] = useState({ users: 0, stores: 0, products: 0, orders: 0 });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    loadProducts();
+    const fetchStats = async () => {
+      try {
+        const [prodRes, orderRes] = await Promise.all([
+          productApi.getProducts(),
+          orderApi.getMyOrders(),
+        ]);
+
+        setStats({
+          products: Array.isArray(prodRes.data) ? prodRes.data.length : 0,
+          orders: Array.isArray(orderRes.data) ? orderRes.data.length : 0,
+          users: 12, // TODO: from /api/admin/users
+          stores: 4, // TODO: from productApi.getAllStores()
+        });
+      } catch (e) {
+        console.error(e);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchStats();
   }, []);
 
-  const loadProducts = async () => {
-    try {
-      const response = await storeApi.getProducts();
-      setProducts(response.data);
-    } catch (error) {
-      toast.error("Failed to load products");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const updateStock = async (productId: number, newStock: number) => {
-    try {
-      await storeApi.updateProduct(productId, { stock: newStock });
-      toast.success("Stock updated");
-      loadProducts();
-    } catch (error) {
-      toast.error("Failed to update stock");
-    }
-  };
-
-  if (loading) return <div>Loading...</div>;
+  if (loading) return <div className="flex justify-center mt-32"><Loader2 className="w-10 h-10 animate-spin text-indigo-600" /></div>;
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <h1 className="text-2xl font-bold mb-6">Admin Dashboard</h1>
+    <div className="container mx-auto px-4 py-20 max-w-6xl mt-10">
+      <h1 className="text-3xl font-bold dark:text-white mb-8">Admin Overview</h1>
 
-      <div className="bg-white rounded-lg shadow overflow-hidden">
-        <table className="w-full">
-          <thead className="bg-gray-50">
-            <tr>
-              <th className="px-6 py-3 text-left text-sm font-medium text-gray-500">
-                Product
-              </th>
-              <th className="px-6 py-3 text-left text-sm font-medium text-gray-500">
-                Price
-              </th>
-              <th className="px-6 py-3 text-left text-sm font-medium text-gray-500">
-                Stock
-              </th>
-              <th className="px-6 py-3 text-left text-sm font-medium text-gray-500">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-200">
-            {products.map(product => (
-              <tr key={product.id}>
-                <td className="px-6 py-4">{product.name}</td>
-                <td className="px-6 py-4">${product.price}</td>
-                <td className="px-6 py-4">
-                  <span
-                    className={
-                      product.stock > 0 ? "text-green-600" : "text-red-600"
-                    }
-                  >
-                    {product.stock}
-                  </span>
-                </td>
-                <td className="px-6 py-4">
-                  <button
-                    onClick={() => updateStock(product.id, product.stock + 10)}
-                    className="px-3 py-1 bg-blue-500 text-white rounded hover:bg-blue-600 mr-2"
-                  >
-                    +10
-                  </button>
-                  <button
-                    onClick={() =>
-                      updateStock(product.id, Math.max(0, product.stock - 5))
-                    }
-                    className="px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600"
-                  >
-                    -5
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-12">
+        <StatCard icon={<Users className="w-8 h-8 text-indigo-600" />} label="Total Users" value={stats.users} />
+        <StatCard icon={<Store className="w-8 h-8 text-emerald-600" />} label="Total Stores" value={stats.stores} />
+        <StatCard icon={<Package className="w-8 h-8 text-orange-500" />} label="Total Products" value={stats.products} />
+        <StatCard icon={<ShoppingCart className="w-8 h-8 text-blue-500" />} label="Total Orders" value={stats.orders} />
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <NavCard href="/admin/users" title="Manage Users" desc="View users and their roles" icon={<Users className="w-12 h-12 text-indigo-600" />} />
+        <NavCard href="/admin/retailers" title="Manage Retailers" desc="View all stores" icon={<Store className="w-12 h-12 text-emerald-600" />} />
+        <NavCard href="/admin/orders" title="Global Orders" desc="View and update orders" icon={<ShoppingCart className="w-12 h-12 text-blue-500" />} />
       </div>
     </div>
+  );
+}
+
+function StatCard({ icon, label, value }: any) {
+  return (
+    <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
+      {icon}
+      <p className="text-gray-500 mt-4">{label}</p>
+      <p className="text-3xl font-bold dark:text-white">{value}</p>
+    </div>
+  );
+}
+
+function NavCard({ href, title, desc, icon }: any) {
+  return (
+    <Link href={href} className="bg-white dark:bg-gray-800 p-8 rounded-2xl border border-gray-100 dark:border-gray-700 hover:shadow-lg transition text-center">
+      <div className="flex justify-center mb-4">{icon}</div>
+      <h2 className="text-xl font-bold dark:text-white">{title}</h2>
+      <p className="text-gray-500 mt-2">{desc}</p>
+    </Link>
   );
 }
