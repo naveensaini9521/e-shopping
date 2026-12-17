@@ -21,3 +21,8 @@ def search_products(
     except Exception as e:
         logger.error(f"Search error: {e}")
         raise HTTPException(status_code=500, detail="Search service failed")
+    
+@router.get("/autocomplete")
+def autocomplete(q: str = Query(..., min_length=1)):
+    result = get_index().search(q, {"limit": 5, "attributesToRetrieve": ["name", "id"]})
+    return [hit["name"] for hit in result["hits"]]
