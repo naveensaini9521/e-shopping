@@ -153,6 +153,15 @@ spec:
     # 8. Next.js frontend
     - match:
         - uri:
+            prefix: /api/tracking
+      route:
+        - destination:
+            host: tracking-service.shopping-mart.svc.cluster.local
+            port:
+              number: 5010
+              
+    - match:
+        - uri:
             prefix: /
       route:
         - destination:
