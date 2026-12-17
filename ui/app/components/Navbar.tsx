@@ -1,4 +1,4 @@
-
+// ui/app/components/Navbar.tsx
 "use client";
 
 import { useState, useEffect } from "react";
@@ -21,9 +21,11 @@ import UserMenu from "./UserMenu";
 const roleLinks = {
   admin: [
     { name: "Dashboard", href: "/admin" },
+    { name: "Products", href: "/admin/products" },
     { name: "Users", href: "/admin/users" },
     { name: "Retailers", href: "/admin/retailers" },
     { name: "Orders", href: "/admin/orders" },
+    { name: "Settings", href: "/admin/settings" },
   ],
   retailer: [
     { name: "Dashboard", href: "/seller/store" },
@@ -58,11 +60,9 @@ export default function Navbar() {
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
-
     if (
       savedTheme === "dark" ||
-      (!savedTheme &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches)
+      (!savedTheme && window.matchMedia("(prefers-color-scheme: dark)").matches)
     ) {
       setIsDarkMode(true);
       document.documentElement.classList.add("dark");
@@ -71,14 +71,12 @@ export default function Navbar() {
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 20);
-
     window.addEventListener("scroll", handleScroll);
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-
     if (searchQuery.trim()) {
       router.push(`/products?search=${encodeURIComponent(searchQuery)}`);
       setIsMenuOpen(false);
@@ -87,7 +85,6 @@ export default function Navbar() {
 
   const toggleTheme = () => {
     const nextDarkMode = !isDarkMode;
-
     setIsDarkMode(nextDarkMode);
     document.documentElement.classList.toggle("dark", nextDarkMode);
     localStorage.setItem("theme", nextDarkMode ? "dark" : "light");
@@ -99,11 +96,7 @@ export default function Navbar() {
   };
 
   const rawRole = session?.user?.role?.toLowerCase();
-  const role: UserRole =
-    rawRole && rawRole in roleLinks
-      ? (rawRole as UserRole)
-      : "user";
-
+  const role: UserRole = rawRole && rawRole in roleLinks ? (rawRole as UserRole) : "user";
   const navLinks = roleLinks[role];
 
   return (
@@ -116,12 +109,12 @@ export default function Navbar() {
     >
       <div className="container mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
+          
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center">
               <Sparkles className="w-5 h-5 text-white" />
             </div>
-
             <span className="text-xl font-extrabold text-gray-900 dark:text-white">
               Shop<span className="text-indigo-600">Ease</span>
             </span>
@@ -174,7 +167,6 @@ export default function Navbar() {
                 >
                   <Heart size={20} />
                 </Link>
-
                 <Link
                   href={isAuthenticated ? "/cart" : "/login?redirect=/cart"}
                   className="p-2 text-gray-600 dark:text-gray-300"
@@ -196,14 +188,12 @@ export default function Navbar() {
                   <Store size={16} />
                   Become a Seller
                 </Link>
-
                 <Link
                   href="/login"
                   className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300"
                 >
                   Log in
                 </Link>
-
                 <Link
                   href="/register"
                   className="px-5 py-2 text-sm font-semibold bg-indigo-600 text-white rounded-full"
@@ -223,7 +213,6 @@ export default function Navbar() {
             >
               {isDarkMode ? <Sun size={20} /> : <Moon size={20} />}
             </button>
-
             <button
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               className="p-2 text-gray-600 dark:text-gray-300"
@@ -282,14 +271,12 @@ export default function Navbar() {
                   <Store size={20} />
                   Become a Seller
                 </Link>
-
                 <Link
                   href="/login"
                   className="w-full text-center px-4 py-3 rounded-xl font-semibold border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300"
                 >
                   Log in
                 </Link>
-
                 <Link
                   href="/register"
                   className="w-full text-center px-4 py-3 rounded-xl font-semibold bg-indigo-600 text-white"
