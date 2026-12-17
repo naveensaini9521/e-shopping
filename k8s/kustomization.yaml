@@ -15,6 +15,7 @@ resources:
   - deployments/media-service.yaml
   - deployments/notification-service.yaml 
   - deployments/search-service.yaml
+  - deployments/tracking-service.yaml
   - statefulsets/mailhog.yaml         
   - statefulsets/meilisearch.yaml  
   - deployments/ui.yaml
