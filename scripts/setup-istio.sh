@@ -434,16 +434,16 @@ echo "Applying Istio manifests..."
 kubectl apply -k "$ISTIO_MANIFEST"
 
 # ==============================================================================
-# 8. Restart existing application Deployments
+# 8. Restart application Deployments (best-effort)
 # ==============================================================================
 
 log "[8/9] Restarting application Deployments"
 
-# Restart all existing application Deployments so their pods are recreated
-# with Envoy sidecars.
-#
-# StatefulSets are deliberately excluded. The Keycloak operator is excluded.
-# Newly created Deployments already receive sidecars through namespace injection.
+# Deployments we deliberately skip here:
+#  - keycloak-operator: not part of the mesh, no sidecar
+#  - meilisearch / minio / mailhog: infra, single-RWO PVC, restarted elsewhere
+#  - tracking-service: currently crashing on import; fix separately
+SKIP_DEPLOYMENTS="keycloak-operator meilisearch minio mailhog tracking-service krakend"
 
 DEPLOYMENTS="$(
     kubectl get deployments \
@@ -457,8 +457,9 @@ else
     while IFS= read -r deploy; do
         [[ -n "$deploy" ]] || continue
 
-        if [[ "$deploy" == "keycloak-operator" ]]; then
-            echo "Skipping keycloak-operator."
+        # Skip infrastructure / known-broken deployments
+        if [[ " $SKIP_DEPLOYMENTS " == *" $deploy "* ]]; then
+            echo "Skipping deployment: $deploy"
             continue
         fi
 
@@ -468,13 +469,15 @@ else
         kubectl -n "$NAMESPACE" \
             rollout restart "deployment/$deploy"
 
-        kubectl -n "$NAMESPACE" \
+        # Best effort: do NOT abort the whole script if a rollout stalls.
+        if ! kubectl -n "$NAMESPACE" \
             rollout status "deployment/$deploy" \
-            --timeout=240s
+            --timeout=120s; then
+            echo "WARNING: rollout for deployment/$deploy did not complete in 120s — continuing." >&2
+        fi
 
     done <<< "$DEPLOYMENTS"
 fi
-
 # ==============================================================================
 # 9. Final verification
 # ==============================================================================
