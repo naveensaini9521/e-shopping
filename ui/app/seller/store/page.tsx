@@ -1,7 +1,7 @@
 // ui/app/seller/store/page.tsx
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react"; 
 import { storeApi, productApi } from "@/lib/api";
 import toast from "react-hot-toast";
 import { 
@@ -30,7 +30,9 @@ export default function SellerStorePage() {
   const [newProduct, setNewProduct] = useState({ 
     name: "", description: "", price: "", stock: "", images: [] as string[]
   });
-  const [imageUrlInput, setImageUrlInput] = useState("");
+  
+  const [isUploading, setIsUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Load Store and Products
   useEffect(() => {
@@ -85,15 +87,34 @@ export default function SellerStorePage() {
     }
   };
 
-  // Create Product
-  const handleAddImage = () => {
-    if (!imageUrlInput) return;
-    if (newProduct.images.length >= 10) {
-      toast.error("Maximum 10 images allowed");
-      return;
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (newProduct.images.length >= 10) return toast.error("Max 10 images");
+
+    setIsUploading(true);
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      const res = await fetch("/api/services?service=media&path=/api/media/upload", { 
+        method: "POST", 
+        body: formData 
+      });
+      const data = await res.json();
+      
+      if (data.url) {
+        setNewProduct((prev) => ({ ...prev, images: [...prev.images, data.url] }));
+        toast.success("Image uploaded!");
+      } else {
+        toast.error(data.detail || data.error || "Upload failed");
+      }
+    } catch (error) {
+      toast.error("Error uploading image");
+    } finally {
+      setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
-    setNewProduct({ ...newProduct, images: [...newProduct.images, imageUrlInput] });
-    setImageUrlInput("");
   };
 
   const handleRemoveImage = (index: number) => {
@@ -102,8 +123,8 @@ export default function SellerStorePage() {
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newProduct.images.length < 3) {
-      toast.error("Please add at least 3 images");
+    if (newProduct.images.length < 1) { // Changed to min 1 for easier testing, you can set back to 3
+      toast.error("Please add at least 1 image");
       return;
     }
     try {
@@ -112,7 +133,7 @@ export default function SellerStorePage() {
         description: newProduct.description,
         price: Number(newProduct.price),
         stock: Number(newProduct.stock),
-        category_id: null, // Can be extended with category dropdown later
+        category_id: null,
         images: newProduct.images,
       });
       toast.success("Product added successfully!");
@@ -143,9 +164,7 @@ export default function SellerStorePage() {
 
   if (loading) return <div className="flex justify-center mt-32"><Loader2 className="w-10 h-10 animate-spin text-indigo-600" /></div>;
 
-  // ---------------------------------------------------------
   // VIEW 1: NO STORE YET (Create Form)
-  // ---------------------------------------------------------
   if (!hasStore) {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 pt-24 pb-12 px-4 flex justify-center">
@@ -175,16 +194,13 @@ export default function SellerStorePage() {
     );
   }
 
-  // ---------------------------------------------------------
   // VIEW 2 & 3: DASHBOARD / EDIT SETTINGS
-  // ---------------------------------------------------------
   return (
     <div className="bg-gray-50 dark:bg-gray-900 min-h-screen pt-20 pb-12">
       <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-7xl">
         
         {/* Store Header Card */}
         <div className="bg-white dark:bg-gray-800 rounded-3xl p-8 shadow-sm border border-gray-100 dark:border-gray-700 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 mb-8 relative overflow-hidden">
-          {/* Decorative background */}
           <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-50 dark:bg-indigo-900/10 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none" />
           
           {isEditing ? (
@@ -307,13 +323,21 @@ export default function SellerStorePage() {
                   <input type="number" required value={newProduct.stock} onChange={(e) => setNewProduct({ ...newProduct, stock: e.target.value })} className="w-full rounded-lg border p-3 dark:bg-gray-700 dark:text-white" />
                 </div>
 
-                {/* Image Upload Section */}
                 <div className="md:col-span-2 border-t border-gray-100 dark:border-gray-700 pt-5 mt-2">
-                  <label className="block text-sm font-medium mb-2 dark:text-gray-300">Product Images (Min 3, Max 10) *</label>
-                  <div className="flex gap-2 mb-4">
-                    <input type="url" placeholder="Paste image URL..." value={imageUrlInput} onChange={(e) => setImageUrlInput(e.target.value)} className="flex-1 rounded-lg border p-3 dark:bg-gray-700 dark:text-white" />
-                    <button type="button" onClick={handleAddImage} className="bg-indigo-100 text-indigo-700 px-4 py-2 rounded-lg font-semibold hover:bg-indigo-200">Add</button>
+                  <label className="block text-sm font-medium mb-2 dark:text-gray-300">Product Images (Min 1, Max 10) *</label>
+                  
+                  <div className="flex items-center gap-4 mb-4">
+                    <input 
+                      type="file" 
+                      accept="image/*"
+                      onChange={handleFileUpload}
+                      ref={fileInputRef}
+                      disabled={isUploading || newProduct.images.length >= 10}
+                      className="block w-full text-sm text-gray-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 transition-all cursor-pointer"
+                    />
+                    {isUploading && <Loader2 className="w-6 h-6 animate-spin text-indigo-600" />}
                   </div>
+
                   <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
                     {newProduct.images.map((url, index) => (
                       <div key={index} className="relative group rounded-lg overflow-hidden border border-gray-200">
@@ -321,7 +345,7 @@ export default function SellerStorePage() {
                         <button type="button" onClick={() => handleRemoveImage(index)} className="absolute top-1 right-1 bg-red-500 text-white p-1 rounded-full opacity-0 group-hover:opacity-100"><X className="w-3 h-3" /></button>
                       </div>
                     ))}
-                    {newProduct.images.length === 0 && (
+                    {newProduct.images.length === 0 && !isUploading && (
                       <div className="col-span-full py-4 text-center text-gray-400 border-2 border-dashed rounded-lg">
                         <ImageIcon className="w-6 h-6 mx-auto mb-1 opacity-50" />
                         <p className="text-xs">No images yet</p>
@@ -337,7 +361,7 @@ export default function SellerStorePage() {
               </div>
               <div className="mt-8 flex justify-end gap-3 pt-4 border-t border-gray-100 dark:border-gray-700">
                 <button type="button" onClick={() => setShowAddProduct(false)} className="px-6 py-2.5 rounded-lg text-gray-700 bg-gray-100 font-medium">Cancel</button>
-                <button type="submit" className="px-6 py-2.5 rounded-lg text-white bg-indigo-600 font-medium hover:bg-indigo-700 shadow-sm">Publish Product</button>
+                <button type="submit" disabled={isUploading} className="px-6 py-2.5 rounded-lg text-white bg-indigo-600 font-medium hover:bg-indigo-700 shadow-sm disabled:opacity-50">Publish Product</button>
               </div>
             </form>
           </div>
