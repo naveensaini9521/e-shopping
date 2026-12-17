@@ -1,35 +1,39 @@
-# services/search-service/app/services/kafka_listener.py
-import json
+# services/search-service/app/services/meili_service.py
+import meilisearch
 import logging
-from kafka import KafkaConsumer
-from . import meili_service
 from ..core import config
 
 logger = logging.getLogger(__name__)
 
-def start_kafka_listener():
-    consumer = KafkaConsumer(
-        "product_create",
-        "product_edit",
-        "product_delete",
-        bootstrap_servers=config.KAFKA_BROKER,
-        value_deserializer=lambda x: json.loads(x.decode("utf-8")),
-        auto_offset_reset="earliest",
-        enable_auto_commit=True,
-        group_id="search-group",
-    )
+def get_client():
+    return meilisearch.Client(config.MEILI_URL, config.MEILI_KEY)
+
+def get_index():
+    return get_client().index("products")
+
+def setup_meilisearch():
+    client = get_client()
+    try:
+        client.create_index("products", {"primaryKey": "id"})
+    except Exception:
+        pass
     
-    logger.info("Search Service Kafka listener started...")
-    for message in consumer:
-        try:
-            event = message.value
-            topic = message.topic
-            logger.info(f"Received {topic}: {event}")
-            
-            if topic in ["product_create", "product_edit"]:
-                meili_service.add_or_update_product(event)
-            elif topic == "product_delete":
-                meili_service.delete_product(event["id"])
-                
-        except Exception as e:
-            logger.error(f"Error processing Kafka message: {e}")
+    index = get_index()
+    index.update_searchable_attributes(["name", "description"])
+    index.update_filterable_attributes(["category_id", "price"])
+    index.update_sortable_attributes(["price"])
+    logger.info("Meilisearch index 'products' configured.")
+
+def add_or_update_product(product: dict):
+    try:
+        get_index().add_documents([product])
+        logger.info(f"Indexed product: {product.get('id')}")
+    except Exception as e:
+        logger.error(f"Failed to index product: {e}")
+
+def delete_product(product_id: int):
+    try:
+        get_index().delete_document(product_id)
+        logger.info(f"Deleted product from index: {product_id}")
+    except Exception as e:
+        logger.error(f"Failed to delete product from index: {e}")
